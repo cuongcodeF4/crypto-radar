@@ -7,7 +7,6 @@ import { BUY_LIMITS, buyAllowance } from "./buy-guard.js";
 
 const $ = (id) => document.getElementById(id);
 
-const HORIZON_ORDER = ["12h", "1d", "3d", "1w", "1m", "1q"];
 const PILLAR_KEYS = ["spot_flow", "liquidity", "cycle", "derivatives", "macro", "equities", "onchain"];
 
 const I18N = {
@@ -15,14 +14,14 @@ const I18N = {
     login: "Đăng nhập",
     loginGoogle: "Đăng nhập bằng Google",
     logout: "Đăng xuất",
-    authDesc: "Theo dõi 7 trụ cột định lượng, kế hoạch vốn Spot, phễu dự đoán 6 khung thời gian và hiệu suất AI hàng tuần cho BTC & ETH.",
+    authDesc: "Đèn cảnh báo rủi ro cho BTC & ETH, giới hạn tiền mua và sổ tự chấm điểm cảnh báo.",
     authHint: "Chỉ tài khoản Gmail chủ sở hữu trong Firestore Rules mới được phép truy cập.",
     menuLang: "Ngôn ngữ",
     menuTour: "Hướng dẫn nhanh",
     navOverview: "Tổng quan",
     navPillars: "7 Trụ",
-    navForecast: "Dự phóng",
-    navWeekly: "Tuần",
+    navBuy: "Tiền mua",
+    navScore: "Sổ điểm",
     navHistory: "Lịch sử",
     drawerRisk: "Cảnh báo rủi ro (Trend / Flow)",
     drawerRev: "Tín hiệu căng cực đoan",
@@ -32,79 +31,22 @@ const I18N = {
     noRisk: "Không có cảnh báo rủi ro.",
     noRev: "Chưa chạm vùng quá bán/quá mua.",
     pillarsHeading: (s) => `7 Trụ Radar · ${s}`,
-    pillarsSub: "Chạm từng quả cầu để xem chỉ số & hào quang cảnh báo",
-    duePrefix: "Đáo hạn",
-    bandLbl: "Biên",
-    confLbl: "Tin cậy",
-    driverLbl: "Động lực",
-    sugWatchLbl: "Điều kiện nâng tỷ trọng",
-    sugAiNoteLbl: "AI mới nhất",
-    weeklyHeading: (s) => `Tuần & AI Score · ${s}`,
-    weeklyMeta: (wk, rng) => `Tuần ${wk} (${rng})`,
-    weeklyEmpty: "Chưa có dự đoán đáo hạn trong tuần này.",
-    weeklyLessonsNone: "Chưa có bài học postmortem mới trong tuần này.",
-    missedPrefix: "Bỏ sót:",
+    pillarsSub: "Số liệu nền, không phải đèn cảnh báo. Chạm từng quả cầu để xem",
     histHeading: (s) => `Lịch sử 24 Nhịp · ${s}`,
     histSub: "Đồng bộ Firestore thời gian thực theo tài sản chọn",
-    kpiEvalPending: "Chấm / Chờ",
-    kpiMae: "MAE TB",
-    kpiDirHit: "Đúng hướng",
-    kpiInRange: "Trong biên",
-    waitingDue: "Chờ hạn",
-    bigMiss: "LỆCH",
-    hitDir: "ĐÚNG",
-    wrongDir: "SAI",
-    allHorizons: "Tất cả",
-    showDetail: "Chi tiết",
-    hideDetail: "Thu gọn",
-    showAllReports: (n) => `Xem tất cả (${n}) báo cáo`,
-    collapseReports: (n) => `Thu gọn còn ${n} gần nhất`,
-    expandAllDetails: "Mở chi tiết tất cả",
-    collapseAllDetails: "Đóng tất cả chi tiết",
-    showAllPm: (n) => `Xem tất cả bài học (${n})`,
-    collapsePm: "Thu gọn bài học",
-    wkSetShort: "Lập",
-    wkEvalShort: "Chốt",
-    errLbl: "Sai số",
-    wkDetailLabels: {
-      created: "Lập dự báo",
-      evaluated: "Chốt đối chiếu",
-      base: "Giá gốc lúc lập",
-      target: "Mục tiêu dự báo",
-      actual: "Giá thực tế lúc chốt",
-      diff: "Chênh lệch thực tế",
-      outcome: "Kết quả khung",
-      drivers: "Động lực:",
-      inRange: "Trong biên",
-      outRange: "Ngoài biên",
-      dirHit: "Đúng hướng",
-      dirMiss: "Sai hướng",
-    },
-    horizons: { "12h": "12h", "1d": "1D", "3d": "3D", "1w": "1W", "1m": "1M", "1q": "1Q" },
-    horizonNames: { "12h": "12 Giờ", "1d": "1 Ngày", "3d": "3 Ngày", "1w": "1 Tuần", "1m": "1 Tháng", "1q": "1 Quý" },
-    factors: {
-      trend_cycle: "Cấu trúc MA / STH",
-      spot_flow: "Cầu Spot Mỹ / CVD",
-      etf_liquidity: "ETF & Thanh khoản",
-      derivatives: "Phái sinh (L/S · Skew)",
-      macro_risk: "Vĩ mô (US10Y / HY)",
-      equities_rel: "Phân kỳ QQQ / VIX",
-      mean_reversion: "Lực hồi Stretch",
-      onchain_value: "On-chain (MVRV)",
-    },
   },
   en: {
     login: "Sign in",
     loginGoogle: "Sign in with Google",
     logout: "Sign out",
-    authDesc: "Track 7 quantitative pillars, buy limits, 6-horizon price cones, and weekly AI accuracy for BTC & ETH.",
+    authDesc: "A risk light for BTC & ETH, a buy limit, and a scorecard of past warnings.",
     authHint: "Access is restricted to the owner Gmail configured in Firestore Rules.",
     menuLang: "Language",
     menuTour: "Quick Tour",
     navOverview: "Overview",
     navPillars: "7 Pillars",
-    navForecast: "Forecast",
-    navWeekly: "Weekly",
+    navBuy: "Buy limit",
+    navScore: "Scorecard",
     navHistory: "History",
     drawerRisk: "Risk Warnings (Trend / Flow)",
     drawerRev: "Contrarian Tension",
@@ -114,66 +56,9 @@ const I18N = {
     noRisk: "No active risk flags.",
     noRev: "Not in extreme oversold/overheated zone.",
     pillarsHeading: (s) => `7 Radar Pillars · ${s}`,
-    pillarsSub: "Tap any orb to inspect live readings & halo state",
-    duePrefix: "Due",
-    bandLbl: "Band",
-    confLbl: "Conf",
-    driverLbl: "Top driver",
-    sugWatchLbl: "Next Flip Trigger",
-    sugAiNoteLbl: "Latest AI View",
-    weeklyHeading: (s) => `Weekly & AI Score · ${s}`,
-    weeklyMeta: (wk, rng) => `Week ${wk} (${rng})`,
-    weeklyEmpty: "No matured forecasts this week yet.",
-    weeklyLessonsNone: "No postmortem lessons logged this week yet.",
-    missedPrefix: "Missed catalyst:",
+    pillarsSub: "Background readings, not the risk light. Tap any orb",
     histHeading: (s) => `History (24 Runs) · ${s}`,
     histSub: "Real-time Firestore history for active asset",
-    kpiEvalPending: "Eval / Wait",
-    kpiMae: "MAE",
-    kpiDirHit: "Dir Hit",
-    kpiInRange: "In Range",
-    waitingDue: "Pending",
-    bigMiss: "MISS",
-    hitDir: "HIT",
-    wrongDir: "MISS",
-    allHorizons: "All",
-    showDetail: "Details",
-    hideDetail: "Hide",
-    showAllReports: (n) => `Show all (${n}) reports`,
-    collapseReports: (n) => `Show latest ${n}`,
-    expandAllDetails: "Expand all details",
-    collapseAllDetails: "Collapse all details",
-    showAllPm: (n) => `Show all lessons (${n})`,
-    collapsePm: "Collapse lessons",
-    wkSetShort: "Set",
-    wkEvalShort: "Eval",
-    errLbl: "Err",
-    wkDetailLabels: {
-      created: "Forecasted At",
-      evaluated: "Evaluated At",
-      base: "Base Price",
-      target: "Target Price",
-      actual: "Actual Price",
-      diff: "Price Diff",
-      outcome: "Outcome",
-      drivers: "Drivers:",
-      inRange: "In Range",
-      outRange: "Out of Range",
-      dirHit: "Dir Hit",
-      dirMiss: "Dir Miss",
-    },
-    horizons: { "12h": "12h", "1d": "1D", "3d": "3D", "1w": "1W", "1m": "1M", "1q": "1Q" },
-    horizonNames: { "12h": "12h", "1d": "1 Day", "3d": "3 Days", "1w": "1 Week", "1m": "1 Month", "1q": "1 Quarter" },
-    factors: {
-      trend_cycle: "Trend (MA / STH)",
-      spot_flow: "US Spot / CVD",
-      etf_liquidity: "ETF & Liquidity",
-      derivatives: "Derivatives",
-      macro_risk: "Macro (US10Y / HY)",
-      equities_rel: "QQQ Divergence",
-      mean_reversion: "Stretch Reversal",
-      onchain_value: "On-chain (MVRV)",
-    },
   },
 };
 
@@ -237,8 +122,8 @@ const GLOSSARY = {
   dvol: {
     titleVi: "DVOL (Biến động kỳ vọng 30D)",
     titleEn: "DVOL (30-Day Implied Volatility)",
-    defVi: "Chỉ số biến động kỳ vọng của thị trường quyền chọn Deribit, quyết định độ rộng dải xác suất dự phóng.",
-    defEn: "Deribit 30D implied volatility gauge that calibrates forecast range width.",
+    defVi: "Mức biến động mà thị trường quyền chọn Deribit đang chờ đợi trong 30 ngày. Không cho biết giá đi lên hay xuống.",
+    defEn: "How much movement the Deribit options market expects over 30 days. It does not say which way.",
     nowVi: (_s, a) => `DVOL hiện ở ${a.futures?.dvol ?? "--"} (24h: ${a.futures?.dvol_24h_chg ?? "--"}).`,
     nowEn: (_s, a) => `DVOL is ${a.futures?.dvol ?? "--"} (24h: ${a.futures?.dvol_24h_chg ?? "--"}).`,
   },
@@ -276,68 +161,40 @@ const GLOSSARY = {
   },
 };
 
-const TOUR_DONE_KEY = "crypto_radar_tour_done_v12";
+const TOUR_DONE_KEY = "crypto_radar_tour_done_v13";
 
 const TOUR_STEPS = [
   {
     view: "overview",
     selector: ".asset-pill",
     titleVi: "Chuyển nhanh BTC & ETH",
-    descVi: "Theo dõi song song Bitcoin và Ethereum theo thời gian thực với bộ 7 trụ, phễu dự đoán 6 khung và gợi ý Spot riêng.",
-    titleEn: "Switch Instantly Between BTC & ETH",
-    descEn: "Monitor Bitcoin and Ethereum side by side with separate 7-pillar scores, forecast cones, and Spot guidance.",
-    legendVi: [],
-    legendEn: [],
+    descVi: "Mỗi đồng có đèn cảnh báo, số liệu và sổ chấm điểm riêng.",
+    titleEn: "Switch Between BTC & ETH",
+    descEn: "Each coin has its own light, readings and scorecard.",
   },
   {
     view: "overview",
-    selector: "#ov-decision-rows",
-    titleVi: "Ba câu hỏi trước khi mua hoặc bán",
-    descVi: "Ba câu trả lời ngắn: Có nên bán vì hoảng? Đã an toàn để mua mạnh chưa? Và nên làm gì lúc này. App chỉ cảnh báo rủi ro, không xác nhận được đáy hay đỉnh.",
-    titleEn: "Three Questions Before You Act",
-    descEn: "Three short answers about risk. The app warns; it cannot confirm a bottom or a top.",
-    legendVi: [],
-    legendEn: [],
+    selector: "#light-card",
+    titleVi: "Đèn cảnh báo",
+    descVi: "Đỏ: từ 2 dấu hiệu nguy hiểm cùng bật trong 7 ngày qua, đừng mua thêm. Vàng: đừng mua đuổi. Xám: không có cảnh báo, nhưng không có nghĩa là an toàn. App không đoán giá.",
+    titleEn: "The Risk Light",
+    descEn: "Red: two or more danger signs together within the last 7 days, do not add. Yellow: do not chase. Grey: no warning, which does not mean safe. The app does not predict prices.",
   },
   {
-    view: "pillars",
-    selector: "#pillar-orb-grid",
-    titleVi: "12 Quả cầu 7 Trụ (Hào quang cảnh báo)",
-    descVi: "Mỗi quả cầu phát sáng hào quang theo trạng thái (Đỏ = Xấu, Vàng = Cảnh giác, Xanh = Tốt). Chạm vào từng quả cầu để đọc chi tiết phía dưới.",
-    titleEn: "12-Orb Radar Matrix with Status Halos",
-    descEn: "Each orb radiates its live status halo (Red = Risk, Amber = Caution, Green = Healthy). Tap any orb to inspect its readings below.",
-    legendVi: [],
-    legendEn: [],
-  },
-  {
-    view: "forecast",
-    selector: "#forecast-section",
-    titleVi: "Phễu dự phóng 6 khung (12h → 1Q)",
-    descVi: "Bấm từng mốc thời gian hoặc chạm chấm trên phễu để xem mục tiêu, biên xác suất và động lực chính.",
-    titleEn: "6-Horizon Forecast Cone",
-    descEn: "Tap any horizon pill or SVG node to inspect target price, probability band, and top driver.",
-    legendVi: [],
-    legendEn: [],
-  },
-  {
-    view: "forecast",
+    view: "buy",
     selector: "#dca-section",
     titleVi: "Giới hạn tiền mua",
     descVi: "Nhập tổng vốn và ghi lại mỗi lần mua. App giới hạn mỗi lần 10% vốn, cách nhau 7 ngày, không quá 30% trong 30 ngày.",
     titleEn: "Buy Limit",
     descEn: "Enter your capital and log each buy. The limit is 10% per buy, 7 days apart, and 30% in 30 days.",
-    legendVi: [],
-    legendEn: [],
   },
   {
-    view: "weekly",
-    selector: "#accuracy-kpis",
-    titleVi: "Tuần & Tự hiệu chỉnh AI",
-    descVi: "Tự động chấm sai số mỗi 6h, cân chỉnh trọng số 8 nhân tố và ghi nhật ký Postmortem.",
-    titleEn: "Weekly Audit & Self-Calibration",
-    descEn: "Evaluates matured forecasts every 6h and adjusts factor weights automatically.",
-    legendVi: [],
-    legendEn: [],
+    view: "score",
+    selector: "#score-kpis",
+    titleVi: "App tự chấm điểm",
+    descVi: "Mỗi cảnh báo được ghi lại và chấm đúng hay sai sau 14 ngày. Nếu đèn đỏ không còn đúng hơn ngày thường đủ rõ, app tự hạ nó xuống vàng.",
+    titleEn: "The App Scores Itself",
+    descEn: "Every warning is logged and scored after 14 days. If red is no longer clearly better than an ordinary day, the app lowers it to yellow.",
   },
 ];
 
@@ -347,19 +204,12 @@ const state = {
   lang: localStorage.getItem("crypto_radar_lang") || "vi",
   buyDraft: "",
   capital: Math.max(100, Number(localStorage.getItem("crypto_radar_capital")) || 5000),
-  activeHorizon: "1w",
   activeOrb: "spot_flow",
-  selectedWeek: null,
-  weeklyHorizonFilter: "ALL",
-  weeklyShowAll: false,
-  weeklyExpandedIds: {},
-  weeklyShowAllPm: false,
   signalsExpanded: false,
   tourActive: false,
   tourStep: 0,
   snapshot: null,
   history: [],
-  learningDoc: null,
 };
 
 const t = () => I18N[state.lang] || I18N.vi;
@@ -376,11 +226,8 @@ const fmtBps = (v) => (typeof v === "number" ? `${v >= 0 ? "+" : ""}${v.toFixed(
 const fmtPct = (v, digits = 2) => (typeof v === "number" ? `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%` : "--");
 const clsSign = (v) => (typeof v !== "number" ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "");
 
-function fmtShortVnTime(ts) {
-  if (!ts) return "--";
-  const m = String(ts).match(/^\d{4}-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/);
-  return m ? `${m[2]}/${m[1]} ${m[3]}` : String(ts).replace(" GMT+7", "");
-}
+// 25/12 in both languages
+const day = (when) => new Date(when).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit" });
 
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
@@ -401,7 +248,6 @@ function hideBanner() {
 }
 
 const CACHE_LATEST_KEY = "btc_radar_cache_latest_v1";
-const CACHE_LEARNING_KEY = "btc_radar_cache_learning_v1";
 
 function readCachedDoc(key, uid) {
   try {
@@ -423,7 +269,6 @@ function writeCachedDoc(key, uid, data) {
 function clearUserCache() {
   try {
     localStorage.removeItem(CACHE_LATEST_KEY);
-    localStorage.removeItem(CACHE_LEARNING_KEY);
   } catch (_) {}
 }
 
@@ -497,8 +342,6 @@ function getAssetData(snap, sym) {
       futures: snap.futures,
       etf: snap.etf,
       onchain: snap.onchain,
-      forecasts: snap.forecasts,
-      accuracy: snap.accuracy,
       spot_suggestion: snap.spot_suggestion,
       rel_qqq_1d_pct: snap.macro?.btc_qqq_rel_1d_pct,
       rel_qqq_5d_pct: snap.macro?.btc_qqq_rel_5d_pct,
@@ -522,8 +365,8 @@ function applyLangStatic() {
   $("lbl-drawer-rev").textContent = tr.drawerRev;
   $("lbl-nav-overview").textContent = tr.navOverview;
   $("lbl-nav-pillars").textContent = tr.navPillars;
-  $("lbl-nav-forecast").textContent = tr.navForecast;
-  $("lbl-nav-weekly").textContent = tr.navWeekly;
+  $("lbl-nav-buy").textContent = tr.navBuy;
+  $("lbl-nav-score").textContent = tr.navScore;
   $("lbl-nav-history").textContent = tr.navHistory;
 }
 
@@ -533,16 +376,95 @@ function setActiveView(view) {
     const on = b.dataset.view === view;
     b.classList.toggle("active", on);
   });
-  ["overview", "pillars", "forecast", "weekly", "history"].forEach((v) => {
+  ["overview", "pillars", "buy", "score", "history"].forEach((v) => {
     $(`view-${v}`).classList.toggle("hidden", v !== view);
   });
   const nav = $("bottom-nav");
   if (nav) {
-    const isLightFooter = view === "overview" || view === "pillars" || view === "weekly";
+    const isLightFooter = view === "overview" || view === "pillars" || view === "score";
     nav.classList.toggle("is-light-surface", isLightFooter);
   }
   closeGlossary();
   closeMenuPopover();
+}
+
+const LIGHT_LEVELS = {
+  RED: { cls: "light-red", vi: "ĐÈN ĐỎ — Đừng mua thêm", en: "RED — Do not add", shortVi: "ĐỎ", shortEn: "RED", halo: "halo-coral", bar: "#fb7185" },
+  YELLOW: { cls: "light-yellow", vi: "ĐÈN VÀNG — Đừng mua đuổi", en: "YELLOW — Do not chase", shortVi: "VÀNG", shortEn: "YLW", halo: "halo-amber", bar: "#fbbf24" },
+  GREY: { cls: "light-grey", vi: "ĐÈN XÁM — Không có cảnh báo", en: "GREY — No warning", shortVi: "XÁM", shortEn: "GREY", halo: "halo-cyan", bar: "#94a3b8" },
+  UNKNOWN: { cls: "light-unknown", vi: "THIẾU DỮ LIỆU — Chưa kết luận", en: "NO DATA — No call", shortVi: "--", shortEn: "--", halo: "halo-cyan", bar: "#64748b" },
+};
+
+const SIGNAL_LABELS = {
+  selling_shock: ["Bán tháo mạnh trong 24h", "Heavy selling in 24h"],
+  etf_outflow: ["Tiền rút mạnh khỏi ETF", "Large ETF outflow"],
+  stablecoin_outflow: ["Stablecoin bị rút trong 7 ngày", "Stablecoins shrinking over 7 days"],
+  funding_hot: ["Đòn bẩy Long quá nóng", "Overheated Long leverage"],
+  cycle_top: ["Giá ở vùng đỉnh chu kỳ", "Price at cycle-top valuation"],
+};
+
+const MAX_SNAPSHOT_AGE_H = 6; // the collector runs every 2 hours
+// Yesterday's light must never look like today's
+const isOldSnapshot = (snap) => !((Date.now() - Date.parse(snap?.timestamp_utc)) / 3600000 <= MAX_SNAPSHOT_AGE_H);
+
+const signalName = (key) => (SIGNAL_LABELS[key] || [key, key])[state.lang === "en" ? 1 : 0];
+const lightOf = (asset) => LIGHT_LEVELS[asset?.light?.level] || LIGHT_LEVELS.UNKNOWN;
+
+function renderLightCard(asset, snap) {
+  const isEn = state.lang === "en";
+  const card = $("light-card");
+  if (!asset.light || isOldSnapshot(snap)) {
+    const none = LIGHT_LEVELS.UNKNOWN;
+    const last = lightOf(asset);
+    const why = !asset.light
+      ? (isEn ? "Waiting for data from the new version." : "Chờ dữ liệu từ bản mới.")
+      : (isEn
+          ? `The data is old (${snap.timestamp_vn || "--"}), so it says nothing about now. Last light: ${last.shortEn}.`
+          : `Dữ liệu đã cũ (${snap.timestamp_vn || "--"}), không nói được gì về hiện tại. Đèn lần cuối: ${last.shortVi}.`);
+    card.className = `light-card ${none.cls}`;
+    card.innerHTML = `
+      <div class="light-title"><span class="light-dot" aria-hidden="true"></span>${escapeHtml(isEn ? none.en : none.vi)}</div>
+      <div class="light-note">${escapeHtml(why)}</div>`;
+    return;
+  }
+  const light = asset.light;
+  const look = lightOf(asset);
+  const rec = light.record;
+  const sug = asset.spot_suggestion || {};
+  let note = "";
+  if (light.level === "RED" && rec) {
+    const live = rec.live_alerts ? (isEn ? `, live ${rec.live_hits}/${rec.live_alerts}` : `, từ khi chạy thật ${rec.live_hits}/${rec.live_alerts}`) : "";
+    note = isEn
+      ? `In the past, price fell 10% or more within 14 days in ${rec.history_hits} of ${rec.history_alerts} such cases${live}. On an ordinary day: about ${rec.base_pct}%.`
+      : `Trước đây ${rec.history_hits}/${rec.history_alerts} lần như vậy giá giảm từ 10% trong 14 ngày${live}. Ngày thường: khoảng ${rec.base_pct}%.`;
+    if (light.held_from_utc) {
+      note = (isEn
+        ? `Two danger signs were last on together on ${day(light.held_from_utc)}; red stays on for 7 days after that. `
+        : `Hai dấu hiệu cùng bật lần cuối ngày ${day(light.held_from_utc)}, đèn đỏ được giữ thêm 7 ngày. `) + note;
+    }
+  } else if (light.demoted) {
+    note = isEn
+      ? "Two danger signs are on, but this warning has been wrong too often lately, so it is shown as yellow."
+      : "Có từ 2 dấu hiệu cùng bật, nhưng gần đây kiểu cảnh báo này sai nhiều nên app hạ xuống vàng.";
+  } else if (light.level === "YELLOW") {
+    note = isEn ? "A discipline reminder. Yellow has not been shown to predict a fall." : "Đây là lời nhắc kỷ luật. Đèn vàng chưa chứng minh được là báo trước giá giảm.";
+  } else if (light.level === "GREY" && rec) {
+    note = isEn
+      ? `Grey does not mean safe: on an ordinary day the chance of a 10% fall within 14 days is still about ${rec.base_pct}%.`
+      : `Xám không có nghĩa là an toàn: ngày thường vẫn có khoảng ${rec.base_pct}% khả năng giá giảm từ 10% trong 14 ngày.`;
+  } else if (light.level === "UNKNOWN") {
+    note = isEn ? "Some sources are down. Wait for the next update." : "Một số nguồn dữ liệu đang lỗi. Chờ lần cập nhật sau.";
+  }
+  const signals = Object.entries(light.signals || {}).map(([key, on]) => {
+    const mark = on === true ? (isEn ? "ON" : "ĐANG BẬT") : on === false ? (isEn ? "off" : "không") : (isEn ? "no data" : "thiếu số liệu");
+    return `<li class="${on === true ? "sig-on" : on === false ? "" : "sig-none"}"><span>${escapeHtml(signalName(key))}</span><span class="mono">${mark}</span></li>`;
+  }).join("");
+  card.className = `light-card ${look.cls}`;
+  card.innerHTML = `
+    <div class="light-title"><span class="light-dot" aria-hidden="true"></span>${escapeHtml(isEn ? look.en : look.vi)}</div>
+    <div class="light-advice"><strong>${escapeHtml((isEn ? sug.label_en : sug.label_vi) || "--")}.</strong> ${escapeHtml((isEn ? sug.allocation_en : sug.allocation_vi) || "")}</div>
+    <div class="light-note">${escapeHtml(note)}</div>
+    ${signals ? `<ul class="light-signals">${signals}</ul>` : ""}`;
 }
 
 function renderOverview(sym, asset, snap) {
@@ -550,32 +472,30 @@ function renderOverview(sym, asset, snap) {
   const isEn = state.lang === "en";
   const spot = asset.spot || {};
   const rev = asset.reversal || {};
-  const onchain = asset.onchain || {};
   const fng = snap.fear_greed || {};
-  const sug = asset.spot_suggestion || {};
   const status = asset.status || "UNKNOWN";
   const revScore = typeof rev.score === "number" ? rev.score : 0;
-  const revZone = rev.zone || "NEUTRAL";
-  const tone = sug.tone || "wait";
+  const trend = { GREEN: ["tốt", "good"], YELLOW: ["lẫn lộn", "mixed"], RED: ["xấu", "bad"] }[status] || ["chưa rõ", "unknown"];
 
+  renderLightCard(asset, snap);
   $("asset-price").textContent = fmtPrice(spot.price, sym);
   const chgEl = $("asset-chg24");
   chgEl.textContent = fmtPct(spot.change_24h_pct, 2);
   chgEl.className = `ov-delta mono ${(spot.change_24h_pct || 0) >= 0 ? "is-pos" : ""}`;
 
-  $("ov-subtag").textContent = `${status} · ${revZone} ${revScore >= 0 ? "+" : ""}${revScore}`;
+  $("ov-subtag").textContent = `${isEn ? `Trend: ${trend[1]}` : `Xu hướng: ${trend[0]}`} · Stretch ${typeof rev.score !== "number" || rev.zone === "UNKNOWN" ? "--" : `${revScore >= 0 ? "+" : ""}${revScore}`}`;
   $("asset-deltas").innerHTML =
     `<span>7D ${fmtPct(spot.change_7d_pct)}</span>` +
     `<span>30D ${fmtPct(spot.change_30d_pct)}</span>` +
     (fng.value != null ? `<span>F&amp;G ${fng.value}</span>` : "") +
     (spot.ethbtc ? `<span>ETH/BTC ${spot.ethbtc}</span>` : "");
 
-  // 3 Q&A Decision Cards (Screen 1 Pearl Surface — direct answers without toggle switches)
-  const mvrv = onchain.mvrv;
-  const etf5d = asset.etf?.flow_5d_usd;
-
   let q1Ans, q1Tone, q1Why;
-  if (revScore <= -55) {
+  if (isOldSnapshot(snap) || !rev.zone || rev.zone === "UNKNOWN") {
+    q1Ans = isEn ? "NO CALL — No current data" : "CHƯA RÕ — Chưa có số liệu mới";
+    q1Tone = "qa-tone-amber";
+    q1Why = isEn ? "Wait for the next update before deciding anything." : "Chờ lần cập nhật sau rồi hãy quyết định.";
+  } else if (revScore <= -55) {
     q1Ans = isEn ? "Do not sell out of panic" : "Đừng bán vì hoảng";
     q1Tone = "qa-tone-cold";
     q1Why = isEn
@@ -587,16 +507,12 @@ function renderOverview(sym, asset, snap) {
     q1Why = isEn
       ? `Stretch is +${revScore}. If you already have a profit-taking plan, follow it; do not decide in a rush.`
       : `Stretch +${revScore}. Nếu đã có kế hoạch chốt lời từ trước thì làm đúng kế hoạch, không quyết định vội.`;
-  } else if (status === "RED") {
-    q1Ans = isEn ? "HIGH RISK — Do not add because it looks cheap" : "RỦI RO CAO — Đừng mua thêm vì thấy giá rẻ";
-    q1Tone = "qa-tone-red";
-    q1Why = isEn
-      ? "The overall status is RED. This is a warning, not a sell order."
-      : "Trạng thái chung đang RED. Đây là cảnh báo, không phải lệnh bán.";
-  } else if (status === "UNKNOWN") {
-    q1Ans = isEn ? "NO CALL — Incomplete Data" : "CHƯA RÕ — Thiếu dữ liệu";
+  } else if (asset.light?.level === "RED") {
+    q1Ans = isEn ? "Red is not a sell order" : "Đèn đỏ không phải lệnh bán";
     q1Tone = "qa-tone-amber";
-    q1Why = isEn ? "Some data sources are down; wait for the next complete update." : "Một số nguồn dữ liệu đang lỗi; chờ lần cập nhật đủ dữ liệu.";
+    q1Why = isEn
+      ? "It says a fall is more likely than usual. If you already have a stop-loss or profit-taking plan, follow it."
+      : "Nó chỉ báo khả năng giảm cao hơn ngày thường. Nếu đã có kế hoạch cắt lỗ hoặc chốt lời thì làm đúng kế hoạch.";
   } else {
     q1Ans = isEn ? "No reason to rush" : "Không có lý do để vội";
     q1Tone = "qa-tone-neutral";
@@ -605,65 +521,14 @@ function renderOverview(sym, asset, snap) {
       : `Stretch (${revScore}) chưa tới mức cực đoan.`;
   }
 
-  let q2Ans, q2Tone, q2Why;
-  if (tone === "strong_buy" || tone === "buy") {
-    q2Ans = isEn ? "NO — If you buy, keep it small" : "CHƯA — Nếu mua, chỉ mua phần nhỏ";
-    q2Tone = "qa-tone-amber";
-    q2Why = isEn
-      ? "No signal here is strong enough for a big buy. A low price can still go lower."
-      : "Không có tín hiệu nào đủ chắc để mua mạnh. Giá thấp vẫn có thể giảm tiếp.";
-  } else if (status === "UNKNOWN") {
-    q2Ans = isEn ? "NO CALL — Incomplete Data" : "CHƯA RÕ — Thiếu dữ liệu";
-    q2Tone = "qa-tone-amber";
-    q2Why = isEn
-      ? "Some data sources are down, so Trend/Risk is unknown; wait for the next complete update."
-      : "Một số nguồn dữ liệu đang lỗi nên chưa xác định được Trend/Risk; chờ lần cập nhật đủ dữ liệu.";
-  } else if (status === "RED") {
-    q2Ans = isEn ? "NO — Risk is high" : "CHƯA — Rủi ro đang cao";
-    q2Tone = "qa-tone-red";
-    q2Why = isEn
-      ? `Trend/Risk is RED${etf5d != null ? `, 5-day ETF flow ${fmtM(etf5d)}` : ""}. Do not add just because price has fallen or is bouncing.`
-      : `Trend/Risk đang RED${etf5d != null ? `, dòng tiền ETF 5 ngày ${fmtM(etf5d)}` : ""}. Đừng mua thêm chỉ vì giá đã giảm hay đang hồi.`;
-  } else if (tone === "wait" || tone === "caution" || tone === "sell") {
-    q2Ans = isEn ? "NO — Do not add now" : "CHƯA — Đừng mua thêm lúc này";
-    q2Tone = "qa-tone-amber";
-    q2Why = isEn ? "See what to do in card 3." : "Xem việc nên làm ở thẻ 3.";
-  } else {
-    q2Ans = isEn ? "NO SIGNAL — Nothing to do today" : "KHÔNG CÓ TÍN HIỆU — Hôm nay không cần làm gì";
-    q2Tone = "qa-tone-neutral";
-    q2Why = isEn
-      ? "No signal does not mean it is safe. If you buy on a schedule, keep to the planned amount."
-      : "Không có tín hiệu không có nghĩa là an toàn. Nếu bạn mua định kỳ thì giữ đúng số tiền đã định.";
-  }
-
-  const q3Ans = (isEn ? sug.label_en : sug.label_vi) || (isEn ? "Follow Discipline" : "Giữ kỷ luật vốn");
-  const q3Tone = tone === "wait" || tone === "caution" || tone === "sell" ? "qa-tone-amber" : "qa-tone-cold";
-  const q3Why = (isEn ? sug.allocation_en : sug.allocation_vi) || (isEn ? sug.rationale_en : sug.rationale_vi) || "--";
-
   const qaCards = [
     {
-      q: isEn ? `1. Should I panic-sell ${sym}?` : `1. Có nên bán tháo ${sym} lúc này?`,
+      q: isEn ? `Should I panic-sell ${sym}?` : `Có nên bán ${sym} vì hoảng không?`,
       a: q1Ans,
       tone: q1Tone,
       why: q1Why,
       orb: "orb-cobalt",
       icon: '<path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/>',
-    },
-    {
-      q: isEn ? "2. Safe to buy aggressively?" : "2. Đã an toàn để gom mạnh chưa?",
-      a: q2Ans,
-      tone: q2Tone,
-      why: q2Why,
-      orb: "orb-periwinkle",
-      icon: '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>',
-    },
-    {
-      q: isEn ? "3. What to do now?" : "3. Nên làm gì lúc này?",
-      a: q3Ans,
-      tone: q3Tone,
-      why: q3Why,
-      orb: "orb-indigo",
-      icon: '<path d="M4 17l5-5 4 3 7-8"/><path d="M15 7h5v5"/>',
     },
   ];
 
@@ -863,7 +728,7 @@ function renderPillarsView(sym, asset, snap) {
       icon: '<path d="M12 3l2.2 5.3L19.5 10l-5.3 2.2L12 17.5l-2.2-5.3L4.5 10l5.3-2.2L12 3Z"/>',
       title: isEn ? "AI Diagnosis & Catalysts" : "Chẩn đoán AI & Xúc tác",
       rows: [
-        { lbl: ai.headline || (isEn ? "Awaiting AI run" : "Chờ phiên AI tiếp theo"), sub: ai.analyzed_at_vn || "--", val: "AI" },
+        { lbl: escapeHtml(ai.headline || (isEn ? "Awaiting AI run" : "Chờ phiên AI tiếp theo")), sub: escapeHtml(ai.analyzed_at_vn || "--"), val: "AI" },
       ],
       extraHtml: ai.verdict
         ? `<div class="sheet-note-card"><strong>${isEn ? "AI Verdict" : "Nhận định tổng hợp"}</strong>${escapeHtml(ai.verdict.split("\n")[0])}</div>` +
@@ -878,7 +743,7 @@ function renderPillarsView(sym, asset, snap) {
       title: `${otherSym} Cross-Check`,
       rows: [
         { lbl: `${otherSym} Spot`, sub: `Stretch ${otherAsset.reversal?.score ?? "--"} (${otherAsset.reversal?.zone || "--"})`, val: `${fmtPrice(otherAsset.spot?.price, otherSym)} (${fmtPct(otherAsset.spot?.change_24h_pct)})` },
-        { lbl: `${otherSym} 1W Forecast`, sub: otherAsset.spot_suggestion ? (isEn ? otherAsset.spot_suggestion.label_en : otherAsset.spot_suggestion.label_vi) : "--", val: fmtPrice(otherAsset.forecasts?.horizons?.["1w"]?.target_price, otherSym) },
+        { lbl: isEn ? `${otherSym} light` : `Đèn ${otherSym}`, sub: otherAsset.spot_suggestion ? (isEn ? otherAsset.spot_suggestion.label_en : otherAsset.spot_suggestion.label_vi) : "--", val: isOldSnapshot(snap) ? "--" : isEn ? lightOf(otherAsset).shortEn : lightOf(otherAsset).shortVi },
         { lbl: "ETH/BTC (7D / 30D)", sub: isEn ? "Relative ETH vs BTC rotation" : "Tỷ giá tương đối ETH/BTC", val: `${spot.ethbtc ?? "--"} (${fmtPct(spot.ethbtc_7d_pct, 1)})` },
       ],
     },
@@ -939,123 +804,7 @@ function renderPillarsView(sym, asset, snap) {
   $("sheet-extra").innerHTML = sel.extraHtml || "";
 }
 
-function buildForecastConeSvg(sym, asset) {
-  const fc = asset?.forecasts;
-  if (!fc || !fc.horizons) return "";
-  const tr = t();
-  const basePx = fc.base_price || asset.spot?.price || 0;
-  const pts = [
-    { k: "Spot", xLbl: state.lang === "en" ? "Now" : "Hiện", target: basePx, low: basePx, high: basePx },
-    ...HORIZON_ORDER.map((k) => {
-      const h = fc.horizons[k];
-      return h ? { k, xLbl: tr.horizons[k] || k, target: h.target_price, low: h.low_price, high: h.high_price } : null;
-    }).filter(Boolean),
-  ];
-  if (pts.length < 2) return "";
-
-  const W = 420, H = 148, padL = 48, padR = 16, padT = 14, padB = 26;
-  const allY = pts.flatMap((p) => [p.low, p.high]);
-  if (asset.spot?.ma200w && asset.spot.ma200w < Math.max(...allY) * 1.15) allY.push(asset.spot.ma200w);
-  if (asset.onchain?.realized_price && asset.onchain.realized_price > Math.min(...allY) * 0.85) allY.push(asset.onchain.realized_price);
-
-  const minY = Math.min(...allY) * 0.985;
-  const maxY = Math.max(...allY) * 1.015;
-  const xOf = (i) => padL + (i / (pts.length - 1)) * (W - padL - padR);
-  const yOf = (v) => padT + (1 - (v - minY) / (maxY - minY || 1)) * (H - padT - padB);
-
-  const upper = pts.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.high).toFixed(1)}`);
-  const lower = [...pts].reverse().map((p, ri) => `${xOf(pts.length - 1 - ri).toFixed(1)},${yOf(p.low).toFixed(1)}`);
-  const poly = [...upper, ...lower].join(" ");
-  const line = pts.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.target).toFixed(1)}`).join(" ");
-
-  const yTicks = [maxY, (maxY + minY) / 2, minY].map((v) => {
-    const y = yOf(v);
-    const lbl = sym === "BTC" ? `$${(v / 1000).toFixed(0)}k` : `$${v.toFixed(0)}`;
-    return `<text x="${padL - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="rgba(202,218,248,0.72)">${lbl}</text>`;
-  }).join("");
-
-  const nodes = pts.map((p, i) => {
-    const cx = xOf(i), cy = yOf(p.target);
-    const isAct = p.k === state.activeHorizon;
-    const fill = i === 0 ? "#ffffff" : isAct ? "#38e8ff" : "#64b5ff";
-    return `
-      <g class="cone-node" data-h="${p.k}" style="cursor:${i > 0 ? "pointer" : "default"}">
-        <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${H - padB}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
-        <text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="12" font-weight="${isAct ? "700" : "500"}" fill="${isAct ? "#7ce8ff" : "rgba(202,218,248,0.72)"}">${escapeHtml(p.xLbl)}</text>
-        <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isAct ? 6 : 4}" fill="${fill}" stroke="#16223b" stroke-width="2"/>
-      </g>`;
-  }).join("");
-
-  return `
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="6-Horizon Price Forecast Cone">
-      <defs>
-        <linearGradient id="coneSky" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="#38e8ff" stop-opacity="0.34"/>
-          <stop offset="100%" stop-color="#60a5fa" stop-opacity="0.12"/>
-        </linearGradient>
-      </defs>
-      ${yTicks}
-      <polygon points="${poly}" fill="url(#coneSky)"/>
-      <polyline points="${line}" fill="none" stroke="#68e6ff" stroke-width="2.2" stroke-dasharray="5 4"/>
-      ${nodes}
-    </svg>`;
-}
-
-function renderForecastView(sym, asset, snap) {
-  const tr = t();
-  const isEn = state.lang === "en";
-  const fc = asset?.forecasts;
-  if (!fc || !fc.horizons) {
-    $("fc-px").textContent = "--";
-    $("fc-meta").textContent = "--";
-    $("fc-band").textContent = "--";
-    $("forecast-scrubber").innerHTML = "";
-    $("forecast-cone-wrap").innerHTML = "";
-    $("fc-driver-line").textContent = "--";
-  } else {
-    $("fc-model-pill").textContent = fc.model_version || "v3.1";
-    if (!fc.horizons[state.activeHorizon]) state.activeHorizon = HORIZON_ORDER.find((k) => fc.horizons[k]) || "1w";
-    const activeH = fc.horizons[state.activeHorizon];
-    $("fc-px").textContent = fmtPrice(activeH?.target_price, sym);
-    $("fc-meta").textContent = `${tr.horizonNames[state.activeHorizon] || state.activeHorizon} (${fmtPct(activeH?.expected_return_pct, 2)}) · ${tr.confLbl} ${activeH?.confidence_pct ?? "--"}%`;
-    $("fc-band").textContent = `${tr.bandLbl}: ${fmtPrice(activeH?.low_price, sym)} – ${fmtPrice(activeH?.high_price, sym)}`;
-
-    $("forecast-scrubber").innerHTML = HORIZON_ORDER.map((hk) => {
-      const h = fc.horizons[hk];
-      if (!h) return "";
-      const retCls = h.direction === "UP" ? "pos" : h.direction === "DOWN" ? "neg" : "muted";
-      return `
-        <button type="button" class="fc-scrub-pill ${state.activeHorizon === hk ? "active" : ""}" data-scrub="${hk}">
-          <span>${escapeHtml(tr.horizons[hk] || hk)}</span>
-          <span class="mono ${retCls}">${fmtPct(h.expected_return_pct, 1)}</span>
-        </button>`;
-    }).join("");
-
-    $("forecast-cone-wrap").innerHTML = buildForecastConeSvg(sym, asset);
-    const driversText = (activeH?.drivers || []).join(" · ") || "--";
-    $("fc-driver-line").innerHTML = `<strong>${tr.driverLbl}:</strong> ${escapeHtml(driversText)}`;
-
-    $("forecast-scrubber").querySelectorAll("[data-scrub]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.activeHorizon = btn.dataset.scrub;
-        renderForecastView(sym, asset, snap);
-      });
-    });
-    $("forecast-cone-wrap").querySelectorAll(".cone-node[data-h]").forEach((node) => {
-      const hk = node.dataset.h;
-      if (hk === "Spot") return;
-      node.addEventListener("click", () => {
-        state.activeHorizon = hk;
-        renderForecastView(sym, asset, snap);
-      });
-    });
-  }
-
-  renderBuyGuard(sym, asset, snap);
-}
-
 const BUYS_KEY = "crypto_radar_buys";
-const MAX_SNAPSHOT_AGE_H = 6; // the collector runs every 2 hours
 
 function loadBuys() {
   try {
@@ -1072,14 +821,17 @@ function renderBuyGuard(sym, asset, snap) {
   const sug = asset.spot_suggestion || {};
   const cap = Math.max(100, Number(state.capital) || 5000);
   const buys = loadBuys();
-  const ageH = (Date.now() - Date.parse(snap?.timestamp_utc)) / 3600000;
-  const isOld = !(ageH <= MAX_SNAPSHOT_AGE_H);
-  const a = buyAllowance(cap, buys, Date.now(), !isOld && (sug.tone === "buy" || sug.tone === "strong_buy"));
-  const day = (ms) => new Date(ms).toLocaleDateString(isEn ? "en-GB" : "vi-VN", { day: "2-digit", month: "2-digit" });
+  const isOld = isOldSnapshot(snap);
+  const wantsBuy = asset.light?.level === "GREY" && (sug.tone === "buy" || sug.tone === "strong_buy");
+  const a = buyAllowance(cap, buys, Date.now(), !isOld && wantsBuy);
   const why = {
     signal: isOld
       ? (isEn ? `Data is over ${MAX_SNAPSHOT_AGE_H} hours old. Wait for an update` : `Dữ liệu cũ hơn ${MAX_SNAPSHOT_AGE_H} giờ, chờ cập nhật`)
-      : (isEn ? "The app advises not to add right now" : "App đang khuyên chưa mua thêm"),
+      : {
+          RED: isEn ? "Red light: do not add" : "Đèn đỏ: đừng mua thêm",
+          YELLOW: isEn ? "Yellow light: nothing beyond your schedule" : "Đèn vàng: đừng mua ngoài lịch định kỳ",
+          GREY: isEn ? "No signal. Only your own schedule, if you have one" : "Không có tín hiệu. Chỉ mua theo lịch riêng, nếu có",
+        }[asset.light?.level] || (isEn ? "Not enough data yet" : "Chưa đủ dữ liệu"),
     gap: isEn ? `Bought recently. Next buy from ${day(a.nextAt)}` : `Vừa mua gần đây. Lần tiếp theo từ ${day(a.nextAt)}`,
     cap: isEn ? `30-day cap reached. Opens again ${day(a.nextAt)}` : `Đã chạm trần 30 ngày. Mở lại từ ${day(a.nextAt)}`,
   }[a.reason] || (isEn ? "Optional, not a recommendation to buy" : "Mức tối đa, không phải lời khuyên nên mua");
@@ -1148,213 +900,62 @@ function renderBuyGuard(sym, asset, snap) {
   $("btn-buy-undo")?.addEventListener("click", () => saveBuys(loadBuys().slice(0, -1)));
 }
 
-function renderWeeklyView(sym, asset, snap) {
-  const tr = t();
-  $("weekly-heading").textContent = tr.weeklyHeading(sym);
-  const weeklyDoc = state.learningDoc?.weekly_reports;
-  const weeks = weeklyDoc?.weeks || [];
-  const evalAcc = state.learningDoc?.eval_report?.accuracy?.[sym] || asset?.accuracy || { evaluated_total: 0, pending_total: 0, recent: [] };
-  const learning = snap?.learning || {};
-  const modelVer = state.learningDoc?.eval_report?.model_version || learning.model_version || asset?.forecasts?.model_version || "v3.1";
-
-  $("weekly-cal-count").textContent = String(learning.total_weight_updates ?? 0);
-  $("weekly-model-badge").textContent = modelVer;
-
-  let activeWk = null;
-  if (weeks.length) {
-    if (!state.selectedWeek || !weeks.some((w) => w.week_id === state.selectedWeek)) {
-      state.selectedWeek = weeks[0].week_id;
-    }
-    activeWk = weeks.find((w) => w.week_id === state.selectedWeek) || weeks[0];
-    $("weekly-meta").textContent = tr.weeklyMeta(activeWk.week_id, activeWk.week_range);
-    $("week-selector").innerHTML = weeks.slice(0, 5).map((w) => `
-      <button type="button" class="week-pill ${w.week_id === activeWk.week_id ? "active" : ""}" data-week="${escapeHtml(w.week_id)}">${escapeHtml(w.week_id)}</button>
-    `).join("");
-    $("week-selector").querySelectorAll(".week-pill").forEach((b) => {
-      b.addEventListener("click", () => {
-        state.selectedWeek = b.dataset.week;
-        state.weeklyHorizonFilter = "ALL";
-        state.weeklyShowAll = false;
-        renderWeeklyView(sym, asset, snap);
-      });
-    });
-  } else {
-    $("weekly-meta").textContent = tr.weeklyEmpty;
-    $("week-selector").innerHTML = "";
+// Scorecard: what the light said, and what price really did in the 14 days after
+function renderScoreView(sym, asset, snap) {
+  const isEn = state.lang === "en";
+  const light = asset.light || {};
+  const rec = light.record;
+  $("score-heading").textContent = isEn ? `Scorecard · ${sym}` : `Chấm điểm · ${sym}`;
+  $("score-sub").textContent = isEn ? "Every warning is scored after 14 days" : "Mỗi cảnh báo được chấm sau 14 ngày";
+  $("score-sheet-title").textContent = isEn ? "Logged warnings" : "Các lần đã ghi";
+  if (!rec) {
+    $("score-kpis").innerHTML = "";
+    $("score-rows").innerHTML = `<div class="sheet-note-card">${isEn ? "Waiting for data from the new version." : "Chờ dữ liệu từ bản mới."}</div>`;
+    $("score-note").textContent = "";
+    return;
   }
-
-  const aData = activeWk?.assets?.[sym] || {};
-  const evCnt = aData.evaluated_count ?? evalAcc.evaluated_total ?? 0;
-  const pendCnt = aData.pending_count ?? evalAcc.pending_total ?? 0;
-  const maeVal = aData.mae_pct ?? evalAcc.mae_pct;
-  const hitVal = aData.direction_hit_pct ?? evalAcc.direction_hit_pct;
-  const rngVal = aData.in_range_pct ?? evalAcc.in_range_pct;
-
-  $("accuracy-kpis").innerHTML = [
-    { val: `${evCnt}/${pendCnt}`, lbl: tr.kpiEvalPending, color: "#f4f7ff" },
-    { val: maeVal != null ? `${maeVal}%` : "--", lbl: tr.kpiMae, color: "#f4f7ff" },
-    { val: hitVal != null ? `${hitVal}%` : tr.waitingDue, lbl: tr.kpiDirHit, color: hitVal >= 55 ? "#6ef7c0" : "#ffd180" },
-    { val: rngVal != null ? `${rngVal}%` : "--", lbl: tr.kpiInRange, color: rngVal >= 60 ? "#6ef7c0" : "#f4f7ff" },
-  ].map((k) => `
+  $("score-kpis").innerHTML = [
+    [`${rec.history_hits}/${rec.history_alerts}`, isEn ? "Red right, history" : "Đèn đỏ đúng, lịch sử"],
+    [`${rec.live_hits}/${rec.live_alerts}`, isEn ? "Red right, live" : "Đèn đỏ đúng, chạy thật"],
+    [`${rec.estimate_pct}%`, isEn ? "Current estimate" : "Ước tính hiện nay"],
+    [`${rec.base_pct}%`, isEn ? "Ordinary day" : "Ngày thường"],
+  ].map(([val, lbl]) => `
     <div class="kpi-orb-cell">
-      <div class="kpi-circle" style="color:${k.color}">${escapeHtml(k.val)}</div>
-      <span class="kpi-circle-lbl">${escapeHtml(k.lbl)}</span>
+      <div class="kpi-circle">${escapeHtml(val)}</div>
+      <span class="kpi-circle-lbl">${escapeHtml(lbl)}</span>
     </div>`).join("");
 
-  const feats = asset?.forecasts?.features || {};
-  $("factors-grid").innerHTML = Object.entries(tr.factors).map(([k, label]) => {
-    const v = typeof feats[k] === "number" ? feats[k] : 0;
-    const pct = Math.min(50, Math.abs(v) * 50);
-    const fillHtml = v >= 0
-      ? `<div class="f-fill-pos" style="width:${pct}%"></div>`
-      : `<div class="f-fill-neg" style="width:${pct}%"></div>`;
-    const color = v > 0.05 ? "#6ef7c0" : v < -0.05 ? "#ff9aa8" : "#cbd5e1";
-    return `
-      <div class="f-row">
-        <span class="f-name">${escapeHtml(label)}</span>
-        <div class="f-track">${fillHtml}</div>
-        <span class="f-val" style="color:${color}">${v >= 0 ? "+" : ""}${v.toFixed(2)}</span>
-      </div>`;
-  }).join("");
-
-  const items = aData.items || evalAcc.recent || [];
-  const dDigits = sym === "ETH" ? 2 : 0;
-  const horizonCounts = {};
-  items.forEach((r) => {
-    const hk = r.horizon || "other";
-    horizonCounts[hk] = (horizonCounts[hk] || 0) + 1;
-  });
-  const presentHorizons = HORIZON_ORDER.filter((hk) => horizonCounts[hk]);
-  if (state.weeklyHorizonFilter !== "ALL" && !horizonCounts[state.weeklyHorizonFilter]) {
-    state.weeklyHorizonFilter = "ALL";
-  }
-
-  $("weekly-horizon-filters").innerHTML = items.length
-    ? [
-        `<button type="button" class="wk-filter-pill ${state.weeklyHorizonFilter === "ALL" ? "active" : ""}" data-wk-filter="ALL">${escapeHtml(tr.allHorizons)} (${items.length})</button>`,
-        ...presentHorizons.map((hk) => `
-          <button type="button" class="wk-filter-pill ${state.weeklyHorizonFilter === hk ? "active" : ""}" data-wk-filter="${hk}">${escapeHtml(tr.horizons[hk] || hk)} (${horizonCounts[hk]})</button>
-        `),
-      ].join("")
-    : "";
-
-  $("weekly-horizon-filters").querySelectorAll("[data-wk-filter]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.weeklyHorizonFilter = btn.dataset.wkFilter;
-      state.weeklyShowAll = false;
-      renderWeeklyView(sym, asset, snap);
-    });
-  });
-
-  const filtered = state.weeklyHorizonFilter === "ALL"
-    ? items
-    : items.filter((r) => r.horizon === state.weeklyHorizonFilter);
-  const DEFAULT_SHOW = 6;
-  const visible = state.weeklyShowAll ? filtered : filtered.slice(0, DEFAULT_SHOW);
-  const getKey = (r, i) => String(r.id || `${r.horizon || "h"}-${r.evaluated_at_vn || r.created_at_vn || i}`);
-  const orbTones = ["orb-indigo", "orb-cobalt", "orb-periwinkle"];
-  const dl = tr.wkDetailLabels;
-
-  $("weekly-eval-rows").innerHTML = visible.length
-    ? visible.map((r, i) => {
-        const key = getKey(r, i);
-        const isOpen = !!state.weeklyExpandedIds[key];
-        const pillCls = r.significant_miss ? "red" : r.direction_hit ? "green" : "yellow";
-        const pillTxt = r.significant_miss ? tr.bigMiss : r.direction_hit ? tr.hitDir : tr.wrongDir;
-        const diffTxt = typeof r.price_diff_usd === "number" ? fmtSignedUsd(r.price_diff_usd, dDigits) : "--";
-        const errTxt = r.error_pct != null ? `${Math.abs(r.error_pct).toFixed(2)}%` : "--";
-        const timeRange = (r.created_at_vn && r.evaluated_at_vn)
-          ? `${tr.wkSetShort} ${fmtShortVnTime(r.created_at_vn)} → ${tr.wkEvalShort} ${fmtShortVnTime(r.evaluated_at_vn)}`
-          : fmtShortVnTime(r.evaluated_at_vn || r.created_at_vn || "--");
-        const driversHtml = Array.isArray(r.drivers) && r.drivers.length
-          ? `<div class="wk-drivers-wrap"><span class="wk-kv-lbl">${escapeHtml(dl.drivers)}</span>${r.drivers.map((d) => `<span class="wk-driver-tag">${escapeHtml(d)}</span>`).join("")}</div>`
-          : "";
+  const rows = (snap.alert_log || []).filter((e) => e.symbol === sym).reverse();
+  $("score-rows").innerHTML = rows.length
+    ? rows.map((e) => {
+        const look = LIGHT_LEVELS[e.level] || LIGHT_LEVELS.UNKNOWN;
+        const fell = `${e.worst_pct}%`;
+        let pill = "yellow", verdict = isEn ? `Scored ${day(e.due_utc)}` : `Chấm ngày ${day(e.due_utc)}`;
+        if (e.result && e.level === "RED") {
+          pill = e.result === "hit" ? "green" : "red";
+          verdict = e.result === "hit" ? (isEn ? "RIGHT" : "ĐÚNG") : (isEn ? "WRONG" : "SAI");
+        } else if (e.result) {
+          pill = "";
+          verdict = e.result === "hit" ? (isEn ? "Fell 10%+" : "Có giảm mạnh") : (isEn ? "No big fall" : "Không giảm mạnh");
+        }
+        const why = (e.signals || []).map(signalName).join(", ");
         return `
-          <div class="wk-report-item">
-            <div class="wk-report-main">
-              <div class="pearl-orb ${orbTones[i % 3]}"><span class="mono" style="font-size:0.75rem;font-weight:700">${escapeHtml(tr.horizons[r.horizon] || r.horizon || "--")}</span></div>
-              <div class="pearl-row-text">
-                <div class="wk-time-line">${escapeHtml(timeRange)}</div>
-                <div class="pearl-row-title">${fmtPrice(r.target_price, sym)} (${fmtPct(r.predicted_return_pct, 1)}) → ${fmtPrice(r.actual_price, sym)} (${fmtPct(r.actual_return_pct, 1)})</div>
-                <div class="pearl-row-sub">${diffTxt} · ${tr.errLbl} ${errTxt}</div>
-              </div>
-              <div class="wk-report-actions">
-                <span class="sheet-pill-btn ${pillCls}">${pillTxt}</span>
-                <button type="button" class="wk-detail-btn" data-wk-key="${escapeHtml(key)}" aria-expanded="${isOpen}">${isOpen ? tr.hideDetail : tr.showDetail}</button>
-              </div>
+          <div class="pearl-row">
+            <span class="light-dot ${look.cls}" aria-hidden="true"></span>
+            <div class="pearl-row-text">
+              <div class="pearl-row-title">${escapeHtml(isEn ? look.shortEn : look.shortVi)} · ${day(e.at_utc)} · ${fmtPrice(e.price, sym)}</div>
+              <div class="pearl-row-sub">${escapeHtml(e.result ? (isEn ? `Lowest after: ${fell}` : `Thấp nhất sau đó: ${fell}`) : why || (isEn ? "No danger sign" : "Không có dấu hiệu nguy hiểm"))}</div>
             </div>
-            ${isOpen ? `
-              <div class="wk-detail-drawer">
-                <div class="wk-detail-grid">
-                  <div class="wk-detail-kv"><span class="wk-kv-lbl">${escapeHtml(dl.created)}</span><span class="wk-kv-val">${escapeHtml(r.created_at_vn || "--")}</span></div>
-                  <div class="wk-detail-kv"><span class="wk-kv-lbl">${escapeHtml(dl.evaluated)}</span><span class="wk-kv-val">${escapeHtml(r.evaluated_at_vn || "--")}</span></div>
-                  <div class="wk-detail-kv"><span class="wk-kv-lbl">${escapeHtml(dl.base)}</span><span class="wk-kv-val">${fmtPrice(r.base_price, sym)}</span></div>
-                  <div class="wk-detail-kv"><span class="wk-kv-lbl">${escapeHtml(dl.target)}</span><span class="wk-kv-val">${fmtPrice(r.target_price, sym)} (${fmtPct(r.predicted_return_pct, 2)})</span></div>
-                  <div class="wk-detail-kv"><span class="wk-kv-lbl">${escapeHtml(dl.actual)}</span><span class="wk-kv-val">${fmtPrice(r.actual_price, sym)} (${fmtPct(r.actual_return_pct, 2)})</span></div>
-                  <div class="wk-detail-kv"><span class="wk-kv-lbl">${escapeHtml(dl.diff)}</span><span class="wk-kv-val">${diffTxt} (${errTxt})</span></div>
-                  <div class="wk-detail-kv"><span class="wk-kv-lbl">${escapeHtml(dl.outcome)}</span><span class="wk-kv-val">${escapeHtml(r.direction_hit ? dl.dirHit : dl.dirMiss)} · ${escapeHtml(r.in_range ? dl.inRange : dl.outRange)}</span></div>
-                </div>
-                ${driversHtml}
-              </div>` : ""}
+            <div class="pearl-row-right"><span class="sheet-pill-btn ${pill}">${escapeHtml(verdict)}</span></div>
           </div>`;
       }).join("")
-    : `<div class="sheet-note-card">${escapeHtml(tr.weeklyEmpty)}</div>`;
+    : `<div class="sheet-note-card">${isEn ? "Nothing logged yet." : "Chưa có lần nào được ghi."}</div>`;
 
-  $("weekly-eval-rows").querySelectorAll("[data-wk-key]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const k = btn.dataset.wkKey;
-      state.weeklyExpandedIds[k] = !state.weeklyExpandedIds[k];
-      renderWeeklyView(sym, asset, snap);
-    });
-  });
-
-  const allVisOpen = visible.length > 0 && visible.every((r, i) => state.weeklyExpandedIds[getKey(r, i)]);
-  const actionParts = [];
-  if (filtered.length > DEFAULT_SHOW) {
-    actionParts.push(`<button type="button" class="pearl-toggle-btn" id="btn-wk-show-all">${escapeHtml(state.weeklyShowAll ? tr.collapseReports(DEFAULT_SHOW) : tr.showAllReports(filtered.length))}</button>`);
-  }
-  if (visible.length > 0) {
-    actionParts.push(`<button type="button" class="wk-actions-subbtn" id="btn-wk-expand-all">${escapeHtml(allVisOpen ? tr.collapseAllDetails : tr.expandAllDetails)}</button>`);
-  }
-  $("weekly-eval-actions").innerHTML = actionParts.join("");
-  const btnShowAll = $("btn-wk-show-all");
-  if (btnShowAll) {
-    btnShowAll.addEventListener("click", () => {
-      state.weeklyShowAll = !state.weeklyShowAll;
-      renderWeeklyView(sym, asset, snap);
-    });
-  }
-  const btnExpandAll = $("btn-wk-expand-all");
-  if (btnExpandAll) {
-    btnExpandAll.addEventListener("click", () => {
-      visible.forEach((r, i) => {
-        state.weeklyExpandedIds[getKey(r, i)] = !allVisOpen;
-      });
-      renderWeeklyView(sym, asset, snap);
-    });
-  }
-
-  const pms = activeWk?.postmortems?.length
-    ? activeWk.postmortems
-    : (state.learningDoc?.learning_log?.postmortems?.slice(-3).reverse() || learning.recent_postmortems || []);
-  const visPms = state.weeklyShowAllPm ? pms : pms.slice(0, 2);
-  $("weekly-postmortem-list").innerHTML = pms.length
-    ? visPms.map((pm) => `
-        <div class="sheet-note-card">
-          <strong>${escapeHtml(pm.title || `${pm.symbol || ""} ${pm.horizon || ""} Audit`)} · ${escapeHtml(pm.timestamp_vn || "")}</strong>
-          ${pm.missed_catalyst ? `<div class="pm-missed">${tr.missedPrefix} ${escapeHtml(pm.missed_catalyst)}</div>` : ""}
-          <div>${escapeHtml(pm.lesson || pm.summary || "")}</div>
-        </div>`).join("") +
-      (pms.length > 2 ? `<button type="button" class="wk-actions-subbtn" id="btn-wk-pm-all">${escapeHtml(state.weeklyShowAllPm ? tr.collapsePm : tr.showAllPm(pms.length))}</button>` : "")
-    : `<div class="sheet-note-card">${escapeHtml(tr.weeklyLessonsNone)}</div>`;
-
-  const btnPmAll = $("btn-wk-pm-all");
-  if (btnPmAll) {
-    btnPmAll.addEventListener("click", () => {
-      state.weeklyShowAllPm = !state.weeklyShowAllPm;
-      renderWeeklyView(sym, asset, snap);
-    });
-  }
+  const [yh, yn] = light.live?.YELLOW || [0, 0];
+  const [gh, gn] = light.live?.GREY || [0, 0];
+  $("score-note").textContent = isEn
+    ? `Right = price fell 10% or more at some point within 14 days. ${rec.trusted ? "Red is in use." : "Red is demoted: it is no longer clearly better than an ordinary day (at least 1.3 times)."} For comparison, big falls after yellow ${yh}/${yn}, after grey ${gh}/${gn}. The red rule was chosen on 2019–2026 data, so history counts half. Red misses most big falls and lights only a few times a year, so learning is slow.`
+    : `Đúng = giá có lúc giảm từ 10% trong 14 ngày. ${rec.trusted ? "Đèn đỏ đang được dùng." : "Đèn đỏ đang bị hạ xuống vàng vì không còn đúng hơn ngày thường đủ rõ (ít nhất 1,3 lần)."} Để so sánh, số lần giảm mạnh sau đèn vàng ${yh}/${yn}, sau đèn xám ${gh}/${gn}. Quy tắc đèn đỏ được chọn khi đã xem dữ liệu 2019–2026 nên phần lịch sử chỉ tính một nửa. Đèn đỏ bỏ sót phần lớn đợt giảm mạnh và mỗi năm chỉ sáng vài lần, nên app học chậm.`;
 }
 
 function renderHistoryView() {
@@ -1368,20 +969,17 @@ function renderHistoryView() {
     ? items.map((s) => {
         const a = getAssetData(s, sym);
         const sp = a?.spot || {};
-        const st = a?.status || "UNKNOWN";
+        const look = lightOf(a);
         const revScore = a?.reversal?.score;
         const us10y = s.macro?.us10y?.value;
-        const orbCls = st === "RED" ? "halo-coral" : st === "YELLOW" ? "halo-amber" : st === "GREEN" ? "halo-mint" : "halo-cyan";
-        const shortSt = st === "YELLOW" ? "YLW" : st === "GREEN" ? "GRN" : st === "UNKNOWN" ? "--" : st;
         const stretchPct = typeof revScore === "number" ? Math.min(100, Math.abs(revScore)) : 0;
-        const barColor = st === "GREEN" ? "#34d399" : st === "YELLOW" ? "#fbbf24" : "#fb7185";
         return `
           <div class="glass-card-row">
-            <div class="halo-orb ${orbCls}">${shortSt}</div>
+            <div class="halo-orb ${look.halo}">${state.lang === "en" ? look.shortEn : look.shortVi}</div>
             <div class="g-row-mid">
               <div class="g-row-title">${escapeHtml((s.timestamp_vn || s.id || "--").replace(" GMT+7", ""))} · ${fmtPrice(sp.price, sym)}</div>
               <div class="g-row-sub">Stretch ${revScore != null ? `${revScore >= 0 ? "+" : ""}${revScore}` : "--"} · RSI ${sp.rsi14d ?? "--"} · CB ${fmtPct(sp.coinbase_premium_24h_pct, 2)}</div>
-              <div class="g-mini-bar"><div class="g-mini-fill" style="width:${stretchPct}%;background:${barColor}"></div></div>
+              <div class="g-mini-bar"><div class="g-mini-fill" style="width:${stretchPct}%;background:${look.bar}"></div></div>
             </div>
             <div class="g-row-right">
               <div class="${clsSign(sp.change_24h_pct)}">${fmtPct(sp.change_24h_pct)}</div>
@@ -1418,8 +1016,8 @@ function renderAll() {
 
   renderOverview(sym, asset, s);
   renderPillarsView(sym, asset, s);
-  renderForecastView(sym, asset, s);
-  renderWeeklyView(sym, asset, s);
+  renderBuyGuard(sym, asset, s);
+  renderScoreView(sym, asset, s);
   renderHistoryView();
 }
 
@@ -1461,7 +1059,6 @@ function renderTourStep() {
   $("tour-title").textContent = isEn ? step.titleEn : step.titleVi;
   $("tour-desc").textContent = isEn ? step.descEn : step.descVi;
   $("tour-skip-btn").textContent = isEn ? "Skip" : "Bỏ qua";
-  $("tour-legend").innerHTML = "";
 
   $("tour-dots").innerHTML = TOUR_STEPS.map((_, i) =>
     `<button type="button" class="tour-dot ${i === state.tourStep ? "active" : ""}" data-tour-idx="${i}" aria-label="Step ${i + 1}"></button>`
@@ -1595,8 +1192,6 @@ function wireControls() {
   document.querySelectorAll(".asset-pill-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.asset = btn.dataset.asset;
-      state.weeklyHorizonFilter = "ALL";
-      state.weeklyShowAll = false;
       document.querySelectorAll(".asset-pill-btn").forEach((b) => {
         const on = b.dataset.asset === state.asset;
         b.classList.toggle("active", on);
@@ -1716,7 +1311,6 @@ function boot() {
 
   let unsubLatest = null;
   let unsubHistory = null;
-  let unsubLearning = null;
   let activeUser = null;
   let lastSyncAt = 0;
   let dataWatchdog = null;
@@ -1729,14 +1323,7 @@ function boot() {
 
   async function refreshLatestOnce(uid) {
     try {
-      const [latestSnap, learningSnap] = await Promise.all([
-        getDoc(doc(db, "radar", "latest")),
-        getDoc(doc(db, "radar", "learning")).catch(() => null),
-      ]);
-      if (learningSnap && learningSnap.exists()) {
-        state.learningDoc = learningSnap.data();
-        writeCachedDoc(CACHE_LEARNING_KEY, uid, state.learningDoc);
-      }
+      const latestSnap = await getDoc(doc(db, "radar", "latest"));
       if (latestSnap.exists()) {
         lastSyncAt = Date.now();
         clearWatchdog();
@@ -1770,12 +1357,10 @@ function boot() {
     clearWatchdog();
     if (unsubLatest) { unsubLatest(); unsubLatest = null; }
     if (unsubHistory) { unsubHistory(); unsubHistory = null; }
-    if (unsubLearning) { unsubLearning(); unsubLearning = null; }
 
     if (!user) {
       activeUser = null;
       state.snapshot = null;
-      state.learningDoc = null;
       clearUserCache();
       hideBootLoader();
       $("dashboard").classList.add("hidden");
@@ -1797,8 +1382,6 @@ function boot() {
     if (Notification?.permission === "granted") btnNotify.classList.add("is-active");
     setActiveView(state.view);
 
-    const cachedLearning = readCachedDoc(CACHE_LEARNING_KEY, user.uid);
-    if (cachedLearning) state.learningDoc = cachedLearning;
     const cachedLatest = readCachedDoc(CACHE_LATEST_KEY, user.uid);
     if (cachedLatest) {
       state.snapshot = cachedLatest;
@@ -1835,18 +1418,6 @@ function boot() {
         if (!state.snapshot) setBootStatus(`Lỗi Firestore: ${err.message}`, true);
         showBanner(`Firestore error: ${err.message}`);
       }
-    );
-
-    unsubLearning = onSnapshot(
-      doc(db, "radar", "learning"),
-      (snap) => {
-        if (snap.exists()) {
-          state.learningDoc = snap.data();
-          writeCachedDoc(CACHE_LEARNING_KEY, user.uid, state.learningDoc);
-          safeRenderAll();
-        }
-      },
-      () => {}
     );
 
     const q = query(collection(db, "snapshots"), orderBy("id", "desc"), limit(24));

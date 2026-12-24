@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=14" />
+  <link rel="stylesheet" href="/styles.css?v=16" />
 </head>
 <body>
   <div class="app-frame" id="app-frame">
@@ -34,7 +34,7 @@
       <div class="auth-card">
         <img class="auth-icon" src="/icon.svg?v=12" alt="Crypto Radar" width="76" height="76" />
         <h1 id="auth-title">Crypto Radar</h1>
-        <p id="auth-desc">Theo dõi 7 trụ cột định lượng, kế hoạch vốn Spot, phễu dự đoán 6 khung thời gian và hiệu suất AI hàng tuần cho BTC &amp; ETH.</p>
+        <p id="auth-desc">Đèn cảnh báo rủi ro cho BTC &amp; ETH, giới hạn tiền mua và sổ tự chấm điểm cảnh báo.</p>
         <button id="btn-auth-gate" class="btn-pearl btn-lg" type="button">Đăng nhập bằng Google</button>
         <span class="auth-hint" id="auth-hint">Chỉ tài khoản Gmail chủ sở hữu trong Firestore Rules mới được phép truy cập.</span>
       </div>
@@ -117,6 +117,7 @@
 
         <!-- Lower Iridescent Pearl-Lavender Surface -->
         <div class="ov-lower">
+          <div id="light-card" class="light-card"></div>
           <div class="pearl-rows" id="ov-decision-rows"></div>
 
           <div class="ov-signals-wrap">
@@ -168,58 +169,28 @@
         </div>
       </section>
 
-      <!-- VIEW 3: PHỄU DỰ PHÓNG 6 KHUNG & DCA -->
-      <section id="view-forecast" class="view-screen view-forecast hidden">
-        <div class="fc-hero-zone">
-          <img class="fc-prism-bg" src="/assets/hero-forecast-prism.jpg" alt="3D Forecast Prism" width="136" height="136" />
-          <div class="fc-hero-text">
-            <span class="fc-ver-pill mono" id="fc-model-pill">v3.1</span>
-            <div class="fc-headline-val mono" id="fc-px">--</div>
-            <div class="fc-headline-meta" id="fc-meta">--</div>
-            <div class="fc-headline-band mono" id="fc-band">--</div>
-          </div>
-        </div>
-
-        <div class="fc-cone-card" id="forecast-section">
-          <div class="fc-scrub-row" id="forecast-scrubber"></div>
-          <div class="svg-cone-wrap" id="forecast-cone-wrap"></div>
-          <div class="fc-driver-line" id="fc-driver-line">--</div>
-        </div>
-
+      <!-- VIEW 3: GIỚI HẠN TIỀN MUA -->
+      <section id="view-buy" class="view-screen view-buy hidden">
         <div class="dark-glass-stack" id="dca-section">
           <div id="dca-sizer-container"></div>
         </div>
       </section>
 
-      <!-- VIEW 4: BÁO CÁO TUẦN & HIỆU SUẤT AI -->
-      <section id="view-weekly" class="view-screen view-weekly hidden">
+      <!-- VIEW 4: SỔ CHẤM ĐIỂM CẢNH BÁO -->
+      <section id="view-score" class="view-screen view-score hidden">
         <div class="screen-top-row">
           <div>
-            <h2 class="screen-heading" id="weekly-heading">Tuần &amp; AI Score</h2>
-            <p class="screen-sub" id="weekly-meta">--</p>
-          </div>
-          <div class="glow-badge-orb" id="weekly-cal-orb">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M4 18l5-6 4 3 7-9"/>
-            </svg>
-            <span class="glow-count" id="weekly-cal-count">0</span>
+            <h2 class="screen-heading" id="score-heading">Chấm điểm</h2>
+            <p class="screen-sub" id="score-sub">--</p>
           </div>
         </div>
-
-        <div class="week-pills" id="week-selector"></div>
-        <div class="kpi-orb-row" id="accuracy-kpis"></div>
-        <div class="factor-bars-box" id="factors-grid"></div>
-
-        <!-- Floating Pearl-Lavender Weekly Audit & Postmortem Sheet -->
+        <div class="kpi-orb-row" id="score-kpis"></div>
         <div class="floating-pearl-sheet">
           <div class="sheet-head">
-            <span class="sheet-head-title" id="weekly-sheet-title">Đối chiếu đáo hạn &amp; Postmortem</span>
-            <span class="sheet-pill-btn" id="weekly-model-badge">v3.1</span>
+            <span class="sheet-head-title" id="score-sheet-title">Các lần đã ghi</span>
           </div>
-          <div class="wk-filter-bar" id="weekly-horizon-filters"></div>
-          <div class="sheet-rows" id="weekly-eval-rows"></div>
-          <div class="wk-list-actions" id="weekly-eval-actions"></div>
-          <div class="weekly-pm-box" id="weekly-postmortem-list"></div>
+          <div class="sheet-rows" id="score-rows"></div>
+          <p class="score-note" id="score-note"></p>
         </div>
       </section>
 
@@ -245,13 +216,13 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><circle cx="7" cy="7" r="2.4"/><circle cx="17" cy="7" r="2.4"/><circle cx="7" cy="17" r="2.4"/><circle cx="17" cy="17" r="2.4"/></svg>
             <span id="lbl-nav-pillars">7 Trụ</span>
           </button>
-          <button type="button" class="nav-tab" data-view="forecast" id="nav-forecast">
+          <button type="button" class="nav-tab" data-view="buy" id="nav-buy">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8"/></svg>
-            <span id="lbl-nav-forecast">Dự phóng</span>
+            <span id="lbl-nav-buy">Tiền mua</span>
           </button>
-          <button type="button" class="nav-tab" data-view="weekly" id="nav-weekly">
+          <button type="button" class="nav-tab" data-view="score" id="nav-score">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5"/></svg>
-            <span id="lbl-nav-weekly">Tuần</span>
+            <span id="lbl-nav-score">Sổ điểm</span>
           </button>
           <button type="button" class="nav-tab" data-view="history" id="nav-history">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 1.5"/></svg>
@@ -286,7 +257,6 @@
       </div>
       <div id="tour-title" class="tour-title"></div>
       <div id="tour-desc" class="tour-desc"></div>
-      <div id="tour-legend" class="tour-legend"></div>
       <div class="tour-card-footer">
         <div id="tour-dots" class="tour-dots"></div>
         <div class="tour-nav-btns">
@@ -298,7 +268,7 @@
   </div>
 
   <script src="/firebase-config.js"></script>
-  <script type="module" src="/app.js?v=15"></script>
+  <script type="module" src="/app.js?v=16"></script>
   <script>
     (function () {
       var retryBtn = document.getElementById("btn-boot-retry");

@@ -4,6 +4,8 @@ Tài liệu lưu lại prompt của các task **Antigravity Scheduled Automation
 
 > Lưu ý: Bản gốc cấu hình chạy cục bộ nằm ngoài repo (trong sidecar config của Antigravity). Các đường dẫn `python.exe` và `d:/Code/btc-radar` bên dưới nên thay theo máy của bạn khi thiết lập lại.
 
+> **Từ bản đèn cảnh báo (12/2026):** chỉ cần giữ task 1. Hai task ở mục 3 (`crypto-radar-forecast-eval`, `crypto-radar-weekly-audit`) đã ngừng vì app không còn dự báo giá, hãy tắt chúng. App tự chấm cảnh báo mỗi lần chạy `fetch_metrics.py`. Các ví dụ bên dưới là của bản cũ.
+
 ---
 
 ## 1. `BTC Radar Hourly Monitor` (`btc-radar-hourly`)
@@ -20,10 +22,10 @@ Thực hiện nhịp giám sát Crypto Radar (BTC & ETH) 1 giờ theo đúng quy
 2. Đọc <REPO_DIR>/state/latest_snapshot.json. Tuyệt đối KHÔNG tự bịa hay sửa bất kỳ con số định lượng nào từ script.
 3. Nếu needs_deep_analysis là true (hoặc chưa có <REPO_DIR>/state/latest_ai.json):
    - Tìm web ngắn gọn tin vĩ mô nóng (Fed/FOMC, CPI/PCE, địa chính trị, hack/sự kiện lớn BTC & ETH) và xác nhận dòng tiền ETF BTC/ETH mới nhất (Farside Investors).
-   - Đọc thêm 2 trục Trend/Risk, Stretch/Reversal, spot_suggestion và dự đoán 6 khung (12h/1d/3d/1w/1m/1q) cho cả BTC & ETH trong latest_snapshot.json.
+   - Đọc thêm light (đèn, các dấu hiệu, thành tích), spot_suggestion và 2 trục Trend/Risk, Stretch/Reversal cho cả BTC & ETH trong latest_snapshot.json. KHÔNG dự đoán giá. Lời khuyên không được mạnh tay hơn đèn.
    - Ghi JSON chẩn đoán ngắn gọn vào <REPO_DIR>/state/latest_ai.json với đúng các trường: analyzed_at_utc (ISO8601 Z), analyzed_at_vn (YYYY-MM-DD HH:MM GMT+7), headline (<=120 ký tự), verdict (3-5 dòng súc tích về chế độ thị trường & rủi ro), suggestion_vi (2-3 câu khuyến nghị hành động cụ thể cho nhà đầu tư SPOT: nên DCA mua từ từ, gom mạnh vì đã xác nhận đáy, đứng ngoài chờ xác nhận, cảnh báo lực mua mỏng dễ sập nếu giá đang tăng ảo, hay bán chốt lời dần/tránh FOMO), suggestion_en (bản tiếng Anh tương ứng của suggestion_vi), eth_summary (1-2 dòng riêng về ETH ETF/TVL/ETHBTC), etf_summary (1-2 dòng BTC+ETH ETF), macro_catalysts (1-2 dòng), invalidation (các mốc giá/chỉ báo đảo chiều quan trọng), urgent_alert (boolean, chỉ true nếu có sự kiện khẩn cấp thực sự).
 4. Chạy lệnh đẩy Firestore & FCM/Telegram: <PYTHON_312_EXE> <REPO_DIR>/collector/push_firebase.py --snapshot <REPO_DIR>/state/latest_snapshot.json --ai <REPO_DIR>/state/latest_ai.json
-5. Trả về tóm tắt 3 dòng tiếng Việt: trạng thái BTC & ETH (Regime | Reversal), khuyến nghị hành động Spot hiện tại, và kết quả đẩy Firebase.
+5. Trả về tóm tắt 3 dòng tiếng Việt: đèn của BTC & ETH kèm lý do, việc nên làm, và kết quả đẩy Firebase.
 ```
 
 ---
@@ -62,7 +64,7 @@ Thực hiện nhịp giám sát Crypto Radar (BTC & ETH) 1 giờ theo đúng quy
 
 ---
 
-## 3. Các automation liên quan (cùng hệ thống)
+## 3. Hai automation đã ngừng (lưu lại để tham khảo)
 
 ### `Crypto Radar Forecast Evaluator` (`crypto-radar-forecast-eval`)
 

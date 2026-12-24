@@ -50,7 +50,7 @@
       "Progressive disclosure (Simple vs. Quant mode)",
       "4 curated high-contrast themes (2 Dark, 2 Light)",
       "Mobile thumb-zone fixed bottom navigation",
-      "Interactive SVG forecast cone and price ladder"
+      "Risk light card and warning scorecard"
     ],
     "rules": [
       { "name": "The Dual-Signal Separation Rule", "body": "Trend Risk uses warm danger/caution/positive cues while Contrarian Oversold Tension uses cool blue.", "section": "colors" },

@@ -7,7 +7,32 @@ Ngày 25/12/2026. Đây là đánh giá phương pháp của app dựa trên d�
 Các mục bên dưới mô tả app **trước** khi sửa.
 
 - **Đã sửa trong code:** câu chữ ở mục 6; giới hạn tiền mua; ETF "-"; on-chain trễ (lấy MVRV từ Coin Metrics, hiện ngày dữ liệu, bỏ SOPR cũ); ngưỡng Coinbase Premium; khi RED thì không còn gợi ý mua; DCA_SELL không còn khuyên bán.
-- **Chưa làm:** ẩn dự báo giá và bỏ phần tự học cũ; đèn mới và sổ chấm điểm (mục 7); prompt mới (mục 8); lịch sử open interest và Long/Short.
+- **Đã thay:** dự báo giá và tự học cũ được bỏ, thay bằng đèn cảnh báo và sổ tự chấm điểm.
+- **Đã thử, không đưa vào đèn:** open interest và Long/Short (kho Binance, BTC từ 09/2020, ETH từ 12/2021). 14 dấu hiệu được chốt trước, chọn trên dữ liệu tới 2023, chấm trên 2024-2026. Chỉ Long/Short nhỏ lẻ từ 2,45 qua vòng đầu; vòng sau BTC 10/22 (bình thường 25%), ETH 27/63 (bình thường 43%), không đạt. Ghép vào làm đèn đỏ kém đi (BTC 7/12 còn 7/19, ETH 8/12 còn 18/39).
+- **Chưa làm:** prompt mới (mục 8).
+
+### Đèn đang dùng (khác bản thiết kế ở mục 7)
+
+**Thành tích app đang dùng.** Chạy lại đúng code của app từ 09/2019 đến 12/2026, kiểm tra 2 giờ một lần như thật, chấm bằng giá thấp nhất từng giờ. Mỗi lần chấm là một khoảng 14 ngày không chồng nhau:
+
+| | BTC | ETH |
+|---|---|---|
+| *Thời điểm bất kỳ* | *29%* | *41%* |
+| **Đèn đỏ: từ 2 dấu hiệu cùng bật, giữ 7 ngày** | **14/23 (61%)** | **18/28 (64%)** |
+
+**So sánh các cách bật đèn** (đo nhanh, mỗi ngày một lần):
+
+| Cách bật đèn đỏ | BTC | ETH |
+|---|---|---|
+| *Ngày thường* | *29%* | *42%* |
+| Từ 2 dấu hiệu cùng bật, giữ 7 ngày | 15/23 (65%) | 15/22 (68%) |
+| Thiết kế mục 7 (thêm bán tháo và "đầu hàng") | 21/58 (36%) | 28/52 (54%) |
+
+- **Vì sao bỏ thiết kế mục 7:** thêm hai điều kiện đó làm đèn đỏ sáng nhiều hơn nhưng kém đúng hẳn.
+- **Đèn vàng** không báo trước tốt hơn ngày thường (BTC 38/149, ETH 63/150). Chỉ là lời nhắc kỷ luật.
+- **Đèn đỏ bỏ sót đa số:** chỉ 3 trong 42 giai đoạn giảm mạnh của BTC và 4 trong 32 của ETH có đèn đỏ trong vòng 7 ngày quanh lúc bắt đầu.
+- **Tự học không làm app đoán giỏi hơn.** Khi thử để app tự chọn dấu hiệu theo thành tích quá khứ, kết quả không tốt hơn. Vì vậy sổ điểm chỉ dùng để hạ đèn đỏ khi nó sai nhiều, và để bạn thấy thành tích thật.
+- Quy tắc được chọn khi đã xem dữ liệu này, nên kết quả thật có thể kém hơn.
 
 ## 1. Kết luận
 
