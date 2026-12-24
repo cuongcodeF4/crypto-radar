@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-24T16:58:00+07:00",
+  "title": "Design System: Crypto Radar",
+  "extensions": {
+    "colorMeta": {
+      "obsidian-ground": { "role": "neutral", "displayName": "Obsidian Midnight", "canonical": "#080b12", "tonalRamp": ["#080b12", "#0f141f", "#151c2b", "#1c263a", "#334155", "#94a3b8", "#cbd5e1", "#f8fafc"] },
+      "obsidian-accent": { "role": "primary", "displayName": "Obsidian Amber", "canonical": "#f59e0b", "tonalRamp": ["#451a03", "#78350f", "#b45309", "#d97706", "#f59e0b", "#fbbf24", "#fde68a", "#fffbeb"] },
+      "arctic-accent": { "role": "secondary", "displayName": "Arctic Cobalt", "canonical": "#1d4ed8", "tonalRamp": ["#1e3a8a", "#1e40af", "#1d4ed8", "#2563eb", "#3b82f6", "#60a5fa", "#bfdbfe", "#eff6ff"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Spot Price Display", "purpose": "Primary BTC/ETH price readout in tabular monospace." },
+      "heading": { "displayName": "Section Heading", "purpose": "Card and section titles." },
+      "body": { "displayName": "Companion Body", "purpose": "Decision cards, AI briefs, and glossary popovers." }
+    },
+    "shadows": [
+      { "name": "card-dark", "value": "0 10px 28px rgba(0, 0, 0, 0.34)", "purpose": "Subtle elevation for dark-mode panels." },
+      { "name": "card-light", "value": "0 6px 20px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04)", "purpose": "Crisp fintech elevation on light themes." }
+    ],
+    "motion": [
+      { "name": "ease-ui", "value": "0.18s ease", "purpose": "Interactive hover, tab switch, and health meter transitions." }
+    ],
+    "breakpoints": [
+      { "name": "tablet", "value": "920px" },
+      { "name": "mobile", "value": "680px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main login and CTA action button.",
+      "html": "<button class=\"ds-btn-primary\">Đăng nhập bằng Google</button>",
+      "css": ".ds-btn-primary { min-height: 40px; padding: 0 18px; border-radius: 9px; border: 1px solid #0f172a; background: #0f172a; color: #ffffff; font-weight: 600; font-size: 0.875rem; cursor: pointer; } .ds-btn-primary:hover { opacity: 0.9; }"
+    },
+    {
+      "name": "Dual-Axis Status Pill",
+      "kind": "chip",
+      "refersTo": "card-panel",
+      "description": "Separates active flow trend from contrarian stretch.",
+      "html": "<span class=\"ds-pill\">Trend: RED</span>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; color: #f87171; background: rgba(239, 68, 68, 0.17); border: 1px solid rgba(248, 113, 113, 0.42); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Calm Quant Companion",
+    "overview": "Crypto Radar translates institutional crypto derivatives, macro liquidity, and on-chain valuation data into a calm, progressive consumer fintech companion.",
+    "keyCharacteristics": [
+      "Progressive disclosure (Simple vs. Quant mode)",
+      "4 curated high-contrast themes (2 Dark, 2 Light)",
+      "Mobile thumb-zone fixed bottom navigation",
+      "Interactive SVG forecast cone and price ladder"
+    ],
+    "rules": [
+      { "name": "The Dual-Signal Separation Rule", "body": "Trend Risk uses warm danger/caution/positive cues while Contrarian Oversold Tension uses cool blue.", "section": "colors" },
+      { "name": "The Heading-Alone Rule", "body": "Never place eyebrow/kicker labels above headings.", "section": "typography" }
+    ],
+    "dos": ["Do keep font-size >= 0.75rem (12px)", "Do explain technical jargon inline with '?' glossary popovers"],
+    "donts": ["Don't add colored left/right accent borders > 1px", "Don't use emoji icons in UI chrome"]
+  }
+}

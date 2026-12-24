@@ -1,0 +1,20 @@
+# Secrets & local runtime state (NEVER commit)
+config/service-account.json
+config/*.json
+!config/*.example.json
+state/
+.env
+.firebaserc
+firestore.rules
+public/firebase-config.js
+
+# Firebase & local caches
+.firebase/
+firebase-debug.log
+firestore-debug.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

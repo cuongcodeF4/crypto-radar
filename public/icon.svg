@@ -1,0 +1,229 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <!-- Full-bleed Twilight Indigo Studio Sky -->
+    <linearGradient id="skyBg" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#171d33"/>
+      <stop offset="48%" stop-color="#222d52"/>
+      <stop offset="100%" stop-color="#151c32"/>
+    </linearGradient>
+
+    <!-- Soft Cobalt-Cyan Underglow Bloom -->
+    <radialGradient id="skyBloom" cx="50%" cy="62%" r="54%">
+      <stop offset="0%" stop-color="#4ba6ff" stop-opacity="0.44"/>
+      <stop offset="48%" stop-color="#3568d4" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#171d33" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Outer Crystal Dome Rim Gradient -->
+    <linearGradient id="cyanRim" x1="12%" y1="8%" x2="88%" y2="92%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="32%" stop-color="#7ce8ff"/>
+      <stop offset="68%" stop-color="#4e8fff" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#c8b8f8" stop-opacity="0.52"/>
+    </linearGradient>
+
+    <!-- Inner Frosted Radar Disc -->
+    <radialGradient id="radarDisc" cx="42%" cy="34%" r="65%">
+      <stop offset="0%" stop-color="#273966" stop-opacity="0.92"/>
+      <stop offset="68%" stop-color="#151e39" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#0e1427" stop-opacity="1"/>
+    </radialGradient>
+
+    <!-- Focused ~28deg Conical Radar Sweep Beam (richer cyan gradient perpendicular across narrow wedge) -->
+    <linearGradient id="radarBeamFade" gradientUnits="userSpaceOnUse" x1="336" y1="138" x2="393" y2="187">
+      <stop offset="0%" stop-color="#1cd4ff" stop-opacity="0.06"/>
+      <stop offset="38%" stop-color="#22dcff" stop-opacity="0.42"/>
+      <stop offset="76%" stop-color="#58f2ff" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#d4fcff" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="beamEdgeGrad" gradientUnits="userSpaceOnUse" x1="256" y1="256" x2="395" y2="186">
+      <stop offset="0%" stop-color="#4ce6ff" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#9ff6ff" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="1"/>
+    </linearGradient>
+
+    <!-- Pure Radial-Gradient Warm Gold Glowing Radar Blips -->
+    <radialGradient id="blipBright" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="26%" stop-color="#ffec99" stop-opacity="0.98"/>
+      <stop offset="54%" stop-color="#f7b738" stop-opacity="0.60"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blipMed" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffbeb" stop-opacity="0.98"/>
+      <stop offset="28%" stop-color="#ffe28a" stop-opacity="0.86"/>
+      <stop offset="60%" stop-color="#f5b030" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blipSoft" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffefc0" stop-opacity="0.86"/>
+      <stop offset="38%" stop-color="#f6bd48" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 3D Beveled Crystal Glass Facets -->
+    <linearGradient id="glassFrontFace" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#e8f5ff" stop-opacity="0.24"/>
+      <stop offset="48%" stop-color="#7c9cd0" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#b8ceef" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="glassTopBevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#bfeaff" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#7cbbe0" stop-opacity="0.62"/>
+    </linearGradient>
+    <linearGradient id="glassRightBevel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#eefbff" stop-opacity="0.92"/>
+      <stop offset="42%" stop-color="#a2daf2" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#5d8ab2" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="glassFrontRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="50%" stop-color="#8de7ff" stop-opacity="0.70"/>
+      <stop offset="100%" stop-color="#c6dcff" stop-opacity="0.58"/>
+    </linearGradient>
+
+    <!-- Warm Subsurface Peach Bounce Inside Crystal -->
+    <radialGradient id="champagneScatter" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#ffe5be" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#d8a87e" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 3D Extruded Champagne-Gold BTC Materials -->
+    <linearGradient id="btcExtrudeGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff8e8"/>
+      <stop offset="45%" stop-color="#ffe0b4"/>
+      <stop offset="100%" stop-color="#cfa072"/>
+    </linearGradient>
+    <linearGradient id="btcSatinFront" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#edd5bc"/>
+      <stop offset="38%" stop-color="#cfa987"/>
+      <stop offset="76%" stop-color="#a87f61"/>
+      <stop offset="100%" stop-color="#825f48"/>
+    </linearGradient>
+    <linearGradient id="btcFrontEdge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff8ec"/>
+      <stop offset="55%" stop-color="#ffe6c2"/>
+      <stop offset="100%" stop-color="#c99b72"/>
+    </linearGradient>
+
+    <!-- Reusable Geometric B Shape -->
+    <g id="btcShape">
+      <rect x="-15" y="-52" width="11" height="19" rx="3"/>
+      <rect x="6" y="-52" width="11" height="19" rx="3"/>
+      <rect x="-15" y="33" width="11" height="19" rx="3"/>
+      <rect x="6" y="33" width="11" height="19" rx="3"/>
+      <path fill-rule="evenodd" d="
+        M-30 -38
+        H8
+        C25 -38 35 -29 35 -17
+        C35 -8 29 -2 21 0
+        C32 3 38 11 38 21
+        C38 34 26 42 8 42
+        H-30
+        Z
+        M-13 -24
+        V-5
+        H6
+        C14 -5 18 -8 18 -14.5
+        C18 -21 14 -24 6 -24
+        Z
+        M-13 6
+        V28
+        H8
+        C16 28 21 24 21 17
+        C21 10 16 6 8 6
+        Z"/>
+    </g>
+
+    <clipPath id="radarClip">
+      <circle cx="256" cy="256" r="156"/>
+    </clipPath>
+    <filter id="softCyanGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="btcInnerDrop" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+  </defs>
+
+  <!-- Base Canvas -->
+  <rect width="512" height="512" fill="url(#skyBg)"/>
+  <rect width="512" height="512" fill="url(#skyBloom)"/>
+
+  <!-- Starlight Dots -->
+  <circle cx="92" cy="88" r="2.2" fill="#e6f0ff" opacity="0.48"/>
+  <circle cx="422" cy="108" r="2.6" fill="#9ee8ff" opacity="0.52"/>
+  <circle cx="404" cy="410" r="2" fill="#dcd4ff" opacity="0.38"/>
+  <circle cx="106" cy="396" r="2.4" fill="#9cc8ff" opacity="0.40"/>
+
+  <!-- Radar Base Disc -->
+  <circle cx="256" cy="256" r="160" fill="url(#radarDisc)"/>
+
+  <!-- Authentic Radar Dial Internals (clipped cleanly inside disc) -->
+  <g clip-path="url(#radarClip)">
+    <!-- Fine Perimeter Degree Ticks -->
+    <circle cx="256" cy="256" r="149" fill="none" stroke="#8adfff" stroke-opacity="0.34" stroke-width="5.5" stroke-dasharray="1.8 6.8"/>
+
+    <!-- Concentric Radar Range Rings -->
+    <circle cx="256" cy="256" r="134" fill="none" stroke="#8adfff" stroke-opacity="0.32" stroke-width="2"/>
+    <circle cx="256" cy="256" r="102" fill="none" stroke="#85d2ff" stroke-opacity="0.22" stroke-width="1.8"/>
+
+    <!-- Hairline Compass Crosshairs -->
+    <line x1="100" y1="256" x2="412" y2="256" stroke="#9ad8ff" stroke-opacity="0.14" stroke-width="1.3"/>
+    <line x1="256" y1="100" x2="256" y2="412" stroke="#9ad8ff" stroke-opacity="0.14" stroke-width="1.3"/>
+
+    <!-- Focused ~28deg Radar Sweep Beam + Bold Luminous Leading Edge -->
+    <path d="M256 256 L346 128 A156 156 0 0 1 395 186 Z" fill="url(#radarBeamFade)"/>
+    <line x1="256" y1="256" x2="395" y2="186" stroke="#2ae4ff" stroke-width="9" stroke-opacity="0.60" stroke-linecap="round"/>
+    <line x1="256" y1="256" x2="395" y2="186" stroke="url(#beamEdgeGrad)" stroke-width="3.2" stroke-linecap="round"/>
+
+    <!-- Glowing Soft-Diffused Cyan Radar Blips -->
+    <circle cx="350" cy="166" r="21" fill="url(#blipBright)"/>
+    <circle cx="164" cy="176" r="18" fill="url(#blipMed)"/>
+    <circle cx="332" cy="346" r="15" fill="url(#blipSoft)"/>
+  </g>
+
+  <!-- Outer Glowing Crystal Dome Rim -->
+  <circle cx="256" cy="256" r="160" fill="none" stroke="url(#cyanRim)" stroke-width="7" filter="url(#softCyanGlow)"/>
+
+  <!-- ═══ 3D ISOMETRIC BEVELED CRYSTAL HEXAGON PRISM ═══ -->
+  <polygon
+    points="200,196 266,162 332,214 332,298 266,332 200,280"
+    fill="#1d3254" fill-opacity="0.45"
+    stroke="#9ee8ff" stroke-opacity="0.28" stroke-width="1.5" stroke-linejoin="round"/>
+  <circle cx="252" cy="256" r="76" fill="url(#champagneScatter)"/>
+
+  <polygon points="248,170 314,222 332,214 266,162" fill="url(#glassTopBevel)" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1"/>
+  <polygon points="314,222 314,306 332,298 332,214" fill="url(#glassRightBevel)" stroke="#d9f4ff" stroke-opacity="0.52" stroke-width="1"/>
+  <polygon points="314,306 248,340 266,332 332,298" fill="#5e87ae" fill-opacity="0.62" stroke="#9ad4f0" stroke-opacity="0.38" stroke-width="1"/>
+
+  <!-- 3D Extruded Champagne-Gold BTC Core -->
+  <g transform="translate(248, 256) skewY(12) scale(0.96, 1)">
+    <use href="#btcShape" transform="translate(-4, 6)" fill="#0a0e1f" fill-opacity="0.52" filter="url(#btcInnerDrop)"/>
+    <use href="#btcShape" transform="translate(10.5, -5.0)" fill="#b8885c"/>
+    <use href="#btcShape" transform="translate(9.0, -4.3)" fill="#d6aa7e"/>
+    <use href="#btcShape" transform="translate(7.5, -3.6)" fill="#ecc69a"/>
+    <use href="#btcShape" transform="translate(6.0, -2.9)" fill="url(#btcExtrudeGlow)"/>
+    <use href="#btcShape" transform="translate(4.5, -2.2)" fill="url(#btcExtrudeGlow)"/>
+    <use href="#btcShape" transform="translate(3.0, -1.5)" fill="#fff5df"/>
+    <use href="#btcShape" transform="translate(1.5, -0.7)" fill="#ffeac8"/>
+    <use href="#btcShape" fill="url(#btcSatinFront)" stroke="url(#btcFrontEdge)" stroke-width="2.1" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Front Frosted Crystal Lens Overlay -->
+  <polygon
+    points="182,204 248,170 314,222 314,306 248,340 182,288"
+    fill="url(#glassFrontFace)"
+    stroke="url(#glassFrontRim)"
+    stroke-width="3.2"
+    stroke-linejoin="round"/>
+  <polygon
+    points="188,207 236,182 268,192 192,256"
+    fill="#ffffff" fill-opacity="0.11"/>
+</svg>
