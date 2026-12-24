@@ -46,3 +46,5 @@ C:\Users\cuong\AppData\Local\Programs\Python\Python312\python.exe d:\Code\btc-ra
 C:\Users\cuong\AppData\Local\Programs\Python\Python312\python.exe d:\Code\btc-radar\collector\push_firebase.py --force-notify
 ```
 Sau đó mở **Automations Dashboard** trong Antigravity để bật **`BTC Radar Hourly Monitor`**.
+
+Xem đầy đủ prompt của 3 task automation và ví dụ kết quả trả ra tại [`docs/AUTOMATIONS.md`](docs/AUTOMATIONS.md).
