@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from forecast_engine import (
+    CB_PREMIUM,
     LEARNING_LOG_PATH,
     TZ_VN,
     generate_forecasts,
@@ -32,6 +33,11 @@ STATE_DIR = ROOT_DIR / "state"
 LATEST_SNAPSHOT_PATH = STATE_DIR / "latest_snapshot.json"
 LATEST_AI_PATH = STATE_DIR / "latest_ai.json"
 SLOW_CACHE_PATH = STATE_DIR / "slow_cache.json"
+
+# Same limits as public/buy-guard.js (tests/buy-guard.test.mjs checks that they match)
+BUY_LIMIT_VI = "tối đa 10% vốn mỗi lần, cách nhau ít nhất 7 ngày, không quá 30% vốn trong 30 ngày"
+BUY_LIMIT_EN = "at most 10% of capital per buy, at least 7 days apart, no more than 30% in 30 days"
+MAX_SOPR_AGE_DAYS = 2
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BTC-Radar/3.0"
 BROWSER_UA = (
@@ -133,6 +139,7 @@ def fetch_cached(
     errors: list[str],
     now_ts: float,
     force_refresh: bool = False,
+    keep_old_fields: bool = False,
 ) -> dict[str, Any]:
     """Use local cache for daily/weekly endpoints to avoid rate limits; fall back to stale on error."""
     entry = cache.get(key)
@@ -147,6 +154,11 @@ def fetch_cached(
     try:
         data = fetcher()
         if data:
+            old = entry["data"] if keep_old_fields and isinstance(entry, dict) and isinstance(entry.get("data"), dict) else {}
+            lost = {k: v for k, v in old.items() if k not in data}
+            if lost:
+                errors.append(f"{key}: dùng số cũ cho {', '.join(lost)}")
+                data = {**lost, **data}
             cache[key] = {"ts": now_ts, "data": data}
             return data
     except Exception as exc:
@@ -189,6 +201,8 @@ def parse_farside_etf_html(html_text: str, flagship_ticker: str = "IBIT") -> dic
             flag_idx = cells.index(flagship_ticker) if flagship_ticker in cells else None
             continue
         if total_idx is not None and len(cells) > total_idx and date_re.match(cells[0]):
+            if all(parse_farside_number(c) is None for c in cells[1:total_idx]):
+                continue  # "-" in every fund: not published yet or a holiday, although Total shows 0.0
             tot = parse_farside_number(cells[total_idx])
             if tot is None:
                 continue
@@ -229,8 +243,14 @@ def parse_farside_etf_html(html_text: str, flagship_ticker: str = "IBIT") -> dic
     return res
 
 
-def compute_coinbase_premium(cb_candles: list[list[Any]], bn_hourly: list[list[Any]]) -> dict[str, float | None]:
-    bn_map = {int(k[0]) // 1000: float(k[4]) for k in bn_hourly}
+def compute_coinbase_premium(
+    cb_candles: list[list[Any]],
+    bn_hourly: list[list[Any]],
+    usdt_candles: list[list[Any]],
+) -> dict[str, float | None]:
+    """Coinbase USD price vs Binance USDT price converted to USD (a USDT discount is not US selling)."""
+    usdt_usd = {int(c[0]): float(c[4]) for c in usdt_candles}
+    bn_map = {ts: float(k[4]) * usdt_usd[ts] for k in bn_hourly if (ts := int(k[0]) // 1000) in usdt_usd}
     diffs: list[tuple[int, float]] = []
     for c in cb_candles:
         ts_sec = int(c[0])
@@ -317,7 +337,8 @@ def fetch_asset_spot_flows(symbol: str, errors: list[str]) -> dict[str, Any]:
 
         try:
             cb_candles = fetch_json(f"https://api.exchange.coinbase.com/products/{cb_pair}/candles?granularity=3600")
-            out.update(compute_coinbase_premium(cb_candles, hourly))
+            usdt_candles = fetch_json("https://api.exchange.coinbase.com/products/USDT-USD/candles?granularity=3600")
+            out.update(compute_coinbase_premium(cb_candles, hourly, usdt_candles))
         except Exception as exc:
             errors.append(f"{symbol.lower()}_coinbase_premium: {exc}")
     except Exception as exc:
@@ -633,26 +654,51 @@ def fetch_fear_greed(errors: list[str]) -> dict[str, Any]:
     return out
 
 
+def parse_coinmetrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Latest day that has both MVRV and price (about 1 day old)."""
+    full = [r for r in rows if r.get("CapMVRVCur") and r.get("PriceUSD")]
+    if not full:
+        return {}
+    mvrv = float(full[-1]["CapMVRVCur"])
+    return {
+        "mvrv_cm": rnd(mvrv, 3),
+        "mvrv_cm_date": str(full[-1].get("time", ""))[:10],
+        "realized_price": rnd(float(full[-1]["PriceUSD"]) / mvrv, 2),
+    }
+
+
+def with_live_price(oc: dict[str, Any], price: float | None, now_utc: datetime) -> dict[str, Any]:
+    """Apply the current price to the on-chain cost bases and record how old the slow series are."""
+    out = dict(oc)
+    if price:
+        if out.get("realized_price"):
+            out["mvrv"] = rnd(price / out["realized_price"], 3)
+            out["nupl"] = rnd(1.0 - out["realized_price"] / price, 4)
+        elif out.get("mvrv_cm") is not None:
+            out["mvrv"] = out["mvrv_cm"]
+        if out.get("sth_realized_price"):
+            out["sth_mvrv"] = rnd(price / out["sth_realized_price"], 3)
+    if out.get("onchain_date"):
+        out["onchain_age_days"] = (now_utc.date() - datetime.strptime(out["onchain_date"], "%Y-%m-%d").date()).days
+    return out
+
+
 def fetch_btc_onchain_raw() -> dict[str, Any]:
     out: dict[str, Any] = {}
     try:
         cm = fetch_json(
-            "https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=CapMVRVCur&frequency=1d&page_size=5",
+            "https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=CapMVRVCur,PriceUSD&frequency=1d&page_size=5",
             timeout=10,
             ua=BROWSER_UA,
         )
-        rows = cm.get("data") or []
-        if rows:
-            out["mvrv_cm"] = rnd(float(rows[-1]["CapMVRVCur"]), 3)
-            out["mvrv_cm_date"] = str(rows[-1].get("time", ""))[:10]
+        out.update(parse_coinmetrics(cm.get("data") or []))
     except Exception:
         pass
 
+    # Free tier: about 7 days late and 15 requests/day, so only the two series Coin Metrics does not give
     for key, url, field in (
-        ("realized_price", "https://bitcoin-data.com/v1/realized-price/last", "realizedPrice"),
         ("sth_realized_price", "https://bitcoin-data.com/v1/sth-realized-price/last", "sthRealizedPrice"),
         ("sopr", "https://bitcoin-data.com/v1/sopr/last", "sopr"),
-        ("nupl", "https://bitcoin-data.com/v1/nupl/last", "nupl"),
     ):
         try:
             d = fetch_json(url, timeout=10, ua=BROWSER_UA)
@@ -861,6 +907,7 @@ def score_asset(
 ) -> dict[str, Any]:
     """Dual-axis scoring (7-pillar Trend/Risk + Contrarian Stretch/Reversal) calibrated per asset."""
     is_eth = symbol == "ETH"
+    cb = CB_PREMIUM[symbol]
     flags: list[str] = []
     pillars: dict[str, str] = {}
 
@@ -876,6 +923,9 @@ def score_asset(
 
     mvrv, sth_mvrv, sth_rp = onchain.get("mvrv"), onchain.get("sth_mvrv"), onchain.get("sth_realized_price")
     sopr, nupl, hr_state = onchain.get("sopr"), onchain.get("nupl"), onchain.get("hash_ribbons_state")
+    sopr_age = onchain.get("onchain_age_days")
+    if sopr_age is None or sopr_age > MAX_SOPR_AGE_DAYS:
+        sopr = None  # SOPR changes daily; an old or undated value says nothing about today
     tvl_30d = onchain.get("tvl_30d_pct")
 
     qqq_1d = (macro.get("qqq") or {}).get("change_1d_pct")
@@ -922,7 +972,7 @@ def score_asset(
         pillars["derivatives"] = "UNKNOWN"
     else:
         deriv_risk = 0
-        us_selling = (cb_prem_24h is not None and cb_prem_24h <= -0.05) or ((etf.get("flow_5d_usd") or 0) < 0)
+        us_selling = (cb_prem_24h is not None and cb_prem_24h <= cb["sell"]) or ((etf.get("flow_5d_usd") or 0) < 0)
         weak_struct = below_200d or below_50w or (chg_7d or 0) < -3.0
         if retail_ls is not None and retail_ls >= 2.45:
             deriv_risk += 2 if (us_selling or weak_struct) else 1
@@ -994,7 +1044,12 @@ def score_asset(
         macro_risk = 0
         if (us10y is not None and us10y >= 4.75) or (us10y_5d_bps is not None and us10y_5d_bps >= 25.0) or (us10y_20d_bps is not None and us10y_20d_bps >= 45.0):
             macro_risk += 2
-            flags.append(f"US10Y cao nguy hiểm ({us10y:.3f}%)" if (us10y is not None and us10y >= 4.75) else f"Sốc lợi suất US10Y ({us10y_5d_bps:+.0f}bps 5D)")
+            if us10y is not None and us10y >= 4.75:
+                flags.append(f"US10Y cao nguy hiểm ({us10y:.3f}%)")
+            elif us10y_5d_bps is not None and us10y_5d_bps >= 25.0:
+                flags.append(f"Sốc lợi suất US10Y ({us10y_5d_bps:+.0f}bps 5D)")
+            else:
+                flags.append(f"Sốc lợi suất US10Y ({us10y_20d_bps:+.0f}bps 20D)")
         elif (us10y is not None and us10y >= 4.40) or (us10y_5d_bps is not None and us10y_5d_bps >= 15.0):
             macro_risk += 1
         if (dxy_val is not None and dxy_val >= 106.0) or (dxy_5d is not None and dxy_5d >= 1.5):
@@ -1017,7 +1072,11 @@ def score_asset(
         pillars["equities"] = "UNKNOWN"
     elif (qqq_1d is not None and qqq_1d <= -2.5) or (qqq_5d is not None and qqq_5d <= -5.0) or (spx_5d is not None and spx_5d <= -4.0) or (vix is not None and vix >= 30.0):
         pillars["equities"] = "RED"
-        flags.append(f"VIX hoảng loạn ({vix:.1f})" if (vix is not None and vix >= 30.0) else f"QQQ bán tháo (1D {qqq_1d:+.2f}%)")
+        if vix is not None and vix >= 30.0:
+            flags.append(f"VIX hoảng loạn ({vix:.1f})")
+        else:
+            moves = (("QQQ 1D", qqq_1d), ("QQQ 5D", qqq_5d), ("SPX 5D", spx_5d))
+            flags.append("Chứng khoán Mỹ bán tháo (" + ", ".join(f"{n} {v:+.2f}%" for n, v in moves if v is not None) + ")")
     else:
         neg_div = (qqq_1d is not None and chg_24h is not None and qqq_1d >= 1.5 and chg_24h <= -0.5) or (qqq_5d is not None and rel_5d is not None and qqq_5d >= 2.0 and rel_5d <= -6.0)
         if (qqq_1d is not None and qqq_1d <= -1.2) or (qqq_5d is not None and qqq_5d <= -2.5) or (vix is not None and vix >= 22.0) or neg_div:
@@ -1032,21 +1091,21 @@ def score_asset(
     # 6. Spot Flow & US Institutional Bid
     cvd_red = -150e6 if is_eth else -300e6
     cvd_yel = -100e6 if is_eth else -250e6
-    sustained_us_dump = (cb_prem_24h is not None and cb_prem_24h <= -0.10 and cb_prem_7d is not None and cb_prem_7d <= -0.08)
+    sustained_us_dump = (cb_prem_24h is not None and cb_prem_24h <= cb["strong_sell"] and cb_prem_7d is not None and cb_prem_7d <= cb["sell"])
     if all(v is None for v in (cb_prem_24h, spot_cvd_7d, vol_ratio, taker_ratio_24h)):
         pillars["spot_flow"] = "UNKNOWN"
-    elif (vol_ratio is not None and vol_ratio >= 1.8 and (chg_24h or 0) <= -5.0) or (cb_prem_24h is not None and cb_prem_24h <= -0.08 and (spot_cvd_7d or 0) <= cvd_red and (chg_7d or 0) < -3.0) or sustained_us_dump:
+    elif (vol_ratio is not None and vol_ratio >= 1.8 and (chg_24h or 0) <= -5.0) or (cb_prem_24h is not None and cb_prem_24h <= cb["strong_sell"] and (spot_cvd_7d or 0) <= cvd_red and (chg_7d or 0) < -3.0) or sustained_us_dump:
         pillars["spot_flow"] = "RED"
         if sustained_us_dump:
-            flags.append(f"Coinbase Prem âm sâu ({cb_prem_24h:+.3f}%, 7D {cb_prem_7d:+.3f}%) — Mỹ xả Spot")
-        elif cb_prem_24h is not None and cb_prem_24h <= -0.08:
-            flags.append(f"Coinbase Prem âm sâu ({cb_prem_24h:+.3f}%) - Mỹ xả Spot")
+            flags.append(f"Coinbase Premium âm hiếm gặp ({cb_prem_24h:+.3f}%, 7D {cb_prem_7d:+.3f}%)")
+        elif cb_prem_24h is not None and cb_prem_24h <= cb["strong_sell"]:
+            flags.append(f"Coinbase Premium âm hiếm gặp ({cb_prem_24h:+.3f}%)")
         else:
             flags.append(f"Bán tháo Spot mạnh (Vol {vol_ratio}x)")
-    elif (cb_prem_24h is not None and cb_prem_24h <= -0.05) or (taker_ratio_24h is not None and taker_ratio_24h <= 0.46) or (spot_cvd_7d is not None and spot_cvd_7d <= cvd_yel):
+    elif (cb_prem_24h is not None and cb_prem_24h <= cb["sell"]) or (taker_ratio_24h is not None and taker_ratio_24h <= 0.46) or (spot_cvd_7d is not None and spot_cvd_7d <= cvd_yel):
         pillars["spot_flow"] = "YELLOW"
-        if cb_prem_24h is not None and cb_prem_24h <= -0.05:
-            flags.append(f"Cầu Spot Mỹ yếu (CB Prem {cb_prem_24h:+.3f}%)")
+        if cb_prem_24h is not None and cb_prem_24h <= cb["sell"]:
+            flags.append(f"Coinbase Premium âm hơn bình thường ({cb_prem_24h:+.3f}%)")
     else:
         pillars["spot_flow"] = "GREEN"
 
@@ -1066,15 +1125,36 @@ def score_asset(
     else:
         if all(v is None for v in (mvrv, sth_mvrv, sopr, hr_state)):
             pillars["onchain"] = "UNKNOWN"
-        elif (sth_mvrv is not None and sth_mvrv < 0.85 and (sopr is None or sopr < 1.0)) or (mvrv is not None and mvrv >= 3.0) or (nupl is not None and nupl >= 0.70):
+        elif (sth_mvrv is not None and sth_mvrv < 0.85 and sopr is not None and sopr < 1.0) or (mvrv is not None and mvrv >= 3.0) or (nupl is not None and nupl >= 0.70):
             pillars["onchain"] = "RED"
-            flags.append(f"On-chain quá nóng (MVRV {mvrv:.2f})" if (mvrv is not None and mvrv >= 3.0) else f"STH lỗ nặng (STH-MVRV {sth_mvrv:.2f}, SOPR {sopr})")
+            if mvrv is not None and mvrv >= 3.0:
+                flags.append(f"On-chain quá nóng (MVRV {mvrv:.2f})")
+            elif nupl is not None and nupl >= 0.70:
+                flags.append(f"On-chain quá nóng (NUPL {nupl:.2f})")
+            else:
+                flags.append(f"STH lỗ nặng (STH-MVRV {sth_mvrv:.2f}, SOPR {sopr})")
         elif (sth_mvrv is not None and sth_mvrv < 1.0) or hr_state == "CAPITULATION" or (mvrv is not None and mvrv >= 2.3):
             pillars["onchain"] = "YELLOW"
             if hr_state == "CAPITULATION":
                 flags.append("Hash Ribbons: Thợ đào đang đầu hàng")
         else:
             pillars["onchain"] = "GREEN"
+
+    # A missing key input can hide a RED, so such a pillar is UNKNOWN unless the rest already makes it RED
+    key_inputs = {
+        "cycle": (price, ma200d, ema50w),
+        "derivatives": (funding, retail_ls),
+        "liquidity": (etf_5d, st_30d),
+        "macro": (us10y, hyg_ief_5d if hy_spread is None else hy_spread),
+        "equities": (qqq_5d, vix),
+        "spot_flow": (cb_prem_24h, spot_cvd_7d),
+        "onchain": (mvrv, tvl_30d) if is_eth else (mvrv,),
+    }
+    missing = [k for k, vals in key_inputs.items() if pillars[k] != "RED" and None in vals]
+    for k in missing:
+        pillars[k] = "UNKNOWN"
+    if missing:
+        flags.append(f"Thiếu dữ liệu: {', '.join(missing)}")
 
     pillars["sentiment"] = pillars["spot_flow"]
 
@@ -1085,6 +1165,8 @@ def score_asset(
         overall = "UNKNOWN"
     elif red_count >= 2 or (pillars["cycle"] == "RED" and (red_count + yellow_count) >= 3):
         overall = "RED"
+    elif missing:
+        overall = "UNKNOWN"
     elif red_count == 1 or yellow_count >= 3:
         overall = "YELLOW"
     else:
@@ -1125,10 +1207,10 @@ def score_asset(
     if rsi14w is not None:
         if rsi14w <= 38:
             rev_score -= 15
-            rev_signals.append(f"RSI(14)W vùng đáy ({rsi14w})")
+            rev_signals.append(f"RSI(14)W rất thấp ({rsi14w})")
         elif rsi14w >= 78:
             rev_score += 15
-            rev_signals.append(f"RSI(14)W vùng đỉnh ({rsi14w})")
+            rev_signals.append(f"RSI(14)W rất cao ({rsi14w})")
 
     if mvrv is not None:
         mv_low = 0.90 if is_eth else 1.00
@@ -1136,13 +1218,13 @@ def score_asset(
         mv_high = 2.40 if is_eth else 2.80
         if mvrv <= mv_low:
             rev_score -= 20
-            rev_signals.append(f"MVRV vùng giá trị đáy ({mvrv:.2f})")
+            rev_signals.append(f"MVRV rất thấp ({mvrv:.2f})")
         elif mvrv <= mv_cheap:
             rev_score -= 10
             rev_signals.append(f"MVRV thấp ({mvrv:.2f})")
         elif mvrv >= mv_high:
             rev_score += 20
-            rev_signals.append(f"MVRV vùng phân phối ({mvrv:.2f})")
+            rev_signals.append(f"MVRV rất cao ({mvrv:.2f})")
 
     if sth_mvrv is not None and sth_mvrv <= 0.85:
         rev_score -= 15
@@ -1172,10 +1254,10 @@ def score_asset(
             rev_signals.append(f"Options Call FOMO ({opt_skew:+.1f}%)")
     if hr_state == "RECOVERY":
         rev_score -= 10
-        rev_signals.append("Hash Ribbons xác nhận hồi phục")
-    if cb_prem_24h is not None and cb_prem_24h >= 0.03 and (dd_90d or 0) <= -20.0:
+        rev_signals.append("Thợ đào hoạt động trở lại (không báo trước giá)")
+    if cb_prem_24h is not None and cb_prem_24h >= cb["buy"] and (dd_90d or 0) <= -20.0:
         rev_score -= 10
-        rev_signals.append(f"Mỹ hấp thụ vùng đáy (CB {cb_prem_24h:+.3f}%)")
+        rev_signals.append(f"Coinbase Premium dương khi giá đã giảm sâu ({cb_prem_24h:+.3f}%)")
 
     rev_score = max(-100, min(100, rev_score))
     if price is None:
@@ -1203,8 +1285,9 @@ def score_asset(
 
 
 def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str, Any]) -> dict[str, Any]:
-    """Deterministic bilingual Spot action guidance (DCA Buy / Heavy Accumulate / Wait / Thin Rally / DCA Sell / Take Profit)."""
+    """Deterministic bilingual Spot guidance for a lay buyer: a brake on impulsive buys, never a sell order or a bottom call."""
     is_eth = symbol == "ETH"
+    cb = CB_PREMIUM[symbol]
     status = asset.get("status", "UNKNOWN")
     rev = asset.get("reversal") or {}
     rev_zone = rev.get("zone", "UNKNOWN")
@@ -1235,109 +1318,108 @@ def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str
     mvrv_hot = 2.4 if is_eth else 2.8
     mvrv_cheap = 0.95 if is_eth else 1.05
 
-    # 1. Peak Euphoria -> Strong Take Profit
+    # 1. Euphoria -> do not chase
     if rev_zone == "EUPHORIA" or (mvrv is not None and mvrv >= mvrv_hot) or (mayer is not None and mayer >= 2.2) or (fng_val is not None and fng_val >= 82):
         return {
             "action_code": "TAKE_PROFIT_EUPHORIA",
             "tone": "sell",
-            "label_vi": "Chốt lời mạnh / Tránh FOMO",
-            "label_en": "Take Profit / Avoid FOMO",
-            "allocation_vi": "Bán chốt lời dần 30–50% vị thế Spot, tuyệt đối không mua đuổi vùng đỉnh hưng phấn.",
-            "allocation_en": "Scale out 30–50% of Spot exposure; avoid chasing euphoric breakouts.",
-            "rationale_vi": f"Thị trường {symbol} ở trạng thái quá hưng phấn (Stretch {rev_score:+d}, MVRV {mvrv}, F&G {fng_val}). Rủi ro phân phối đỉnh và quét đòn bẩy Long rất cao.",
-            "rationale_en": f"{symbol} is in extreme euphoria (Stretch {rev_score:+d}, MVRV {mvrv}, F&G {fng_val}). High distribution and long-flush risk.",
-            "watch_vi": "Chỉ cân nhắc mua lại sau khi Funding hạ nhiệt <0.01% và giá chiết khấu >15–20%.",
-            "watch_en": "Wait for funding reset <0.01% and a 15–20% pullback before re-entering.",
+            "label_vi": "Thị trường rất nóng — Đừng mua đuổi",
+            "label_en": "Very Hot Market — Do Not Chase",
+            "allocation_vi": "Không mua thêm. Nếu đã có kế hoạch chốt lời từ trước thì làm đúng kế hoạch, không quyết định vội.",
+            "allocation_en": "Do not add. If you already have a profit-taking plan, follow it; do not decide in a rush.",
+            "rationale_vi": f"{symbol} đang ở mức nóng hiếm gặp (Stretch {rev_score:+d}, MVRV {mvrv}, F&G {fng_val}). Biến động mạnh theo cả hai chiều dễ xảy ra.",
+            "rationale_en": f"{symbol} is unusually hot (Stretch {rev_score:+d}, MVRV {mvrv}, F&G {fng_val}). Large swings in both directions are common here.",
+            "watch_vi": "Chờ thị trường bớt nóng rồi mới xem xét mua tiếp.",
+            "watch_en": "Wait for the market to cool before considering new buys.",
         }
 
-    # 2. Overheated -> Gradual DCA Sell
-    if rev_zone == "OVERHEATED" or (fund is not None and fund >= 0.035) or (rsi14d is not None and rsi14d >= 73):
+    # 2. Running hot -> do not chase (not a sell signal: price often kept rising after it)
+    hot = [
+        (rev_zone == "OVERHEATED", f"Stretch cao ({rev_score:+d})", f"high Stretch ({rev_score:+d})"),
+        (fund is not None and fund >= 0.035, f"đòn bẩy Long đắt (Funding {fund}%)", f"expensive Long leverage (Funding {fund}%)"),
+        (rsi14d is not None and rsi14d >= 73, f"RSI ngày cao ({rsi14d})", f"high daily RSI ({rsi14d})"),
+    ]
+    hot_vi = [vi for hit, vi, _ in hot if hit]
+    hot_en = [en for hit, _, en in hot if hit]
+    rising = chg_24h > 0 and chg_7d >= 0
+    if hot_vi:
         return {
             "action_code": "DCA_SELL",
             "tone": "caution",
-            "label_vi": "Bắt đầu chốt lời bán từ từ",
-            "label_en": "Gradual DCA Take-Profit",
-            "allocation_vi": "Chia nhỏ bán 10–20% theo các nhịp kéo xanh, nâng điểm chặn lãi, hạn chế mở mua mới.",
-            "allocation_en": "Trim 10–20% into rallies, tighten trailing stops, and avoid new FOMO buys.",
-            "rationale_vi": f"{symbol} đang nóng (Stretch {rev_score:+d}, RSI14D {rsi14d}, Funding {fund}%). Tỷ lệ lợi nhuận/rủi ro ngắn hạn không còn hấp dẫn để mua mới.",
-            "rationale_en": f"{symbol} is stretched (Stretch {rev_score:+d}, RSI14D {rsi14d}, Funding {fund}%). Risk/reward favors trimming over adding.",
-            "watch_vi": "Nếu Coinbase Premium chuyển âm kèm ETF chậm lại, tăng tốc chốt lời.",
-            "watch_en": "Accelerate profit-taking if Coinbase Premium flips negative alongside slowing ETF inflows.",
+            "label_vi": "Giá đang nóng — Đừng mua đuổi" if rising else "Thị trường đang nóng — Đừng mua thêm",
+            "label_en": "Running Hot — Do Not Chase" if rising else "Overheated Market — Do Not Add",
+            "allocation_vi": "Chưa mua thêm lúc này. Đây không phải lệnh bán.",
+            "allocation_en": "Do not add for now. This is not a sell order.",
+            "rationale_vi": f"{symbol}: {', '.join(hot_vi)}. Mức này không đủ để kết luận giá sắp giảm.",
+            "rationale_en": f"{symbol}: {', '.join(hot_en)}. This level alone does not show that a drop is coming.",
+            "watch_vi": "Chờ các chỉ số trên về mức bình thường.",
+            "watch_en": "Wait for these readings to return to normal.",
         }
 
     # 3. Thin / Weak Spot Rally Warning (Price up, but Spot/US/ETF bid is negative or thin!)
     price_rallying = chg_7d >= 3.0 or chg_24h >= 2.5
-    thin_spot = (
-        (cb_24h is not None and cb_24h <= -0.02)
-        or (cvd_7d is not None and cvd_7d < -50e6)
-        or (etf_5d is not None and etf_5d < 0)
-        or (vol_ratio is not None and vol_ratio < 0.85)
-    )
-    if price_rallying and thin_spot and status != "GREEN":
+    weak = [
+        (cb_24h is not None and cb_24h <= cb["sell"], "Coinbase Premium âm hơn bình thường", "the Coinbase Premium is below normal"),
+        (cvd_7d is not None and cvd_7d < -50e6, "lệnh bán chủ động 7 ngày nhiều hơn lệnh mua", "7-day market sells exceed buys"),
+        (etf_5d is not None and etf_5d < 0, "ETF rút ròng 5 ngày qua", "ETFs had net outflows over 5 days"),
+        (vol_ratio is not None and vol_ratio < 0.85, "khối lượng mua bán thấp", "trading volume is low"),
+    ]
+    weak_vi = [vi for hit, vi, _ in weak if hit]
+    weak_en = [en for hit, _, en in weak if hit]
+    if price_rallying and weak_vi and status != "GREEN":
         return {
             "action_code": "WAIT_THIN_RALLY",
             "tone": "caution",
-            "label_vi": "Không mua đuổi — Lực mua Spot mỏng",
-            "label_en": "Do Not Chase — Thin Spot Rally",
-            "allocation_vi": "Đứng ngoài giữ tiền mặt, không FOMO nhịp tăng hiện tại vì dễ đảo chiều sập ngược.",
-            "allocation_en": "Stay sidelined in cash; rally lacks Spot/ETF conviction and risks a sharp reversal.",
-            "rationale_vi": f"Giá {symbol} đang hồi ({chg_24h:+.1f}% 24h, {chg_7d:+.1f}% 7D) nhưng cầu thật yếu (CB Prem {cb_24h}%, ETF 5D rút ròng / Vol {vol_ratio}x) — dấu hiệu kéo bằng đòn bẩy.",
-            "rationale_en": f"{symbol} is bouncing ({chg_24h:+.1f}% 24h, {chg_7d:+.1f}% 7D) on weak spot demand (CB Prem {cb_24h}%, weak ETF/volume {vol_ratio}x) — high bull-trap risk.",
-            "watch_vi": "Chỉ mua khi Spot Vol >1.2x, Spot CVD dương và Coinbase Premium quay lại dương.",
-            "watch_en": "Wait for Spot Vol >1.2x, positive Spot CVD, and sustained positive Coinbase Premium.",
+            "label_vi": "Đừng mua đuổi — Giá tăng nhưng lực mua yếu",
+            "label_en": "Do Not Chase — Rally on Weak Buying",
+            "allocation_vi": "Không mua thêm vì thấy giá tăng.",
+            "allocation_en": "Do not add just because price is rising.",
+            "rationale_vi": f"Giá {symbol} đang hồi ({chg_24h:+.1f}% 24h, {chg_7d:+.1f}% 7D) nhưng {', '.join(weak_vi)}.",
+            "rationale_en": f"{symbol} is bouncing ({chg_24h:+.1f}% 24h, {chg_7d:+.1f}% 7D) but {', '.join(weak_en)}.",
+            "watch_vi": "Chờ khối lượng mua Spot tăng trở lại.",
+            "watch_en": "Wait for Spot buying volume to recover.",
         }
 
-    # 4. Confirmed Bottom -> Heavy Accumulation
-    bottom_zone = rev_zone in ("CAPITULATION", "OVERSOLD") or (mvrv is not None and mvrv <= mvrv_cheap)
-    us_absorbing = (cb_24h is not None and cb_24h >= 0.02) and (cvd_24h is None or cvd_24h > 0)
-    flow_confirm = (etf_1d is not None and etf_1d >= 0) or (etf_5d is not None and etf_5d >= 0) or hr_state == "RECOVERY"
-    if bottom_zone and us_absorbing and flow_confirm:
+    # 3b. Incomplete data -> no buy advice from pillars we could not read
+    if status == "UNKNOWN":
         return {
-            "action_code": "HEAVY_ACCUMULATE",
-            "tone": "strong_buy",
-            "label_vi": "Vùng đáy xác nhận — Có thể gom mạnh",
-            "label_en": "Confirmed Bottom — Heavy Accumulate",
-            "allocation_vi": "Có thể giải ngân mạnh 25–40% lượng tiền mặt dự phòng cho vị thế Spot trung-dài hạn.",
-            "allocation_en": "Deploy 25–40% of dry powder into core medium/long-term Spot holdings.",
-            "rationale_vi": f"{symbol} ở vùng quá bán/giá trị sâu (Stretch {rev_score:+d}, MVRV {mvrv}) ĐỒNG THỜI dòng tiền thật đang hấp thụ (CB Prem {cb_24h:+.3f}%, ETF/Hash Ribbons tích cực).",
-            "rationale_en": f"{symbol} is deeply oversold (Stretch {rev_score:+d}, MVRV {mvrv}) WITH confirmed institutional absorption (CB Prem {cb_24h:+.3f}%, improving ETF/on-chain).",
-            "watch_vi": "Giữ phần tiền còn lại phòng quét râu retest đáy lần 2.",
-            "watch_en": "Keep remaining cash reserve for a potential secondary retest.",
+            "action_code": "WAIT_DATA",
+            "tone": "caution",
+            "label_vi": "Thiếu dữ liệu — Chưa kết luận",
+            "label_en": "Incomplete Data — No Call",
+            "allocation_vi": "Giữ nguyên vị thế, chưa mua mới cho tới khi đủ dữ liệu các trụ.",
+            "allocation_en": "Keep current positions; no new buys until every pillar has data.",
+            "rationale_vi": f"Một số nguồn dữ liệu của {symbol} đang lỗi nên chưa xác định được Trend/Risk (Stretch {rev_score:+d}).",
+            "rationale_en": f"Some {symbol} data sources are down, so Trend/Risk cannot be determined (Stretch {rev_score:+d}).",
+            "watch_vi": "Chờ lần cập nhật tiếp theo có đủ dữ liệu.",
+            "watch_en": "Wait for the next update with complete data.",
         }
 
-    # 5. Oversold / Capitulation BUT heavy US/ETF selling still active -> Wait / Tiny DCA only
-    heavy_us_dump = (cb_24h is not None and cb_24h <= -0.06) or (etf_5d is not None and etf_5d <= etf_dump_thr)
-    if bottom_zone and status == "RED" and heavy_us_dump:
+    # 4. Deep drop with heavy selling still active -> do not add
+    bottom_zone = rev_zone in ("CAPITULATION", "OVERSOLD") or (mvrv is not None and mvrv <= mvrv_cheap)
+    dump = [
+        (cb_24h is not None and cb_24h <= cb["strong_sell"], "Coinbase Premium âm hiếm gặp", "the Coinbase Premium is unusually negative"),
+        (etf_5d is not None and etf_5d <= etf_dump_thr, "ETF vẫn rút mạnh", "ETFs still have heavy outflows"),
+        (chg_24h <= -5.0, f"giá vừa giảm {chg_24h:.1f}% trong 24h", f"price just fell {chg_24h:.1f}% in 24h"),
+    ]
+    dump_vi = [vi for hit, vi, _ in dump if hit]
+    dump_en = [en for hit, _, en in dump if hit]
+    if bottom_zone and dump_vi:
         return {
             "action_code": "WAIT_CAPITULATION",
             "tone": "wait",
-            "label_vi": "Chưa gom mạnh — Đang đầu hàng nhưng Mỹ vẫn xả",
-            "label_en": "Hold Fire — Capitulation but Active US Selling",
-            "allocation_vi": "Không bán tháo ở vùng quá bán sâu, nhưng CHƯA all-in; giữ tiền mặt chờ cạn cung (tối đa DCA siêu nhỏ 5–10% nếu ôm dài hạn).",
-            "allocation_en": "Do not panic-sell into deep oversold levels, but hold dry powder until US/ETF selling eases (tiny 5–10% DCA max).",
-            "rationale_vi": f"{symbol} đã nén quá bán cực độ (Stretch {rev_score:+d}, MVRV {mvrv}), nhưng Coinbase Prem ({cb_24h:+.3f}%) và Spot ETF 5D vẫn xả mạnh — dao rơi chưa có xác nhận tạo đáy.",
-            "rationale_en": f"{symbol} is heavily oversold (Stretch {rev_score:+d}, MVRV {mvrv}), yet Coinbase Premium ({cb_24h:+.3f}%) and 5D ETF outflows confirm active US distribution.",
-            "watch_vi": "Tín hiệu nâng lên DCA/Gom mạnh: Coinbase Prem vượt >0%, ETF ngừng chuỗi rút ròng, Spot CVD 24h–7D chuyển xanh.",
-            "watch_en": "Upgrade trigger: Coinbase Premium flips >0%, ETF outflow streak breaks, and Spot CVD turns positive.",
+            "label_vi": "Đừng mua thêm — Giá giảm sâu và vẫn còn bán mạnh",
+            "label_en": "Do Not Add — Deep Drop, Heavy Selling Continues",
+            "allocation_vi": "Chưa mua thêm. Cũng đừng bán chỉ vì hoảng.",
+            "allocation_en": "Do not add yet. Do not sell out of panic either.",
+            "rationale_vi": f"{symbol} đã giảm sâu (Stretch {rev_score:+d}, MVRV {mvrv}) nhưng {', '.join(dump_vi)}. Chưa có dấu hiệu ngừng giảm.",
+            "rationale_en": f"{symbol} has fallen a lot (Stretch {rev_score:+d}, MVRV {mvrv}) but {', '.join(dump_en)}. There is no sign the fall has stopped.",
+            "watch_vi": "Chờ các dấu hiệu bán mạnh ở trên dừng lại.",
+            "watch_en": "Wait for the heavy selling signs above to stop.",
         }
 
-    # 6. Oversold with easing pressure OR healthy bull dip -> Gradual DCA Buy
-    if bottom_zone or (status == "GREEN" and rsi14d is not None and rsi14d <= 50 and (cb_24h is None or cb_24h >= -0.01)):
-        return {
-            "action_code": "DCA_BUY",
-            "tone": "buy",
-            "label_vi": "Bắt đầu DCA mua từ từ",
-            "label_en": "Start Gradual DCA Buying",
-            "allocation_vi": "Chia nhỏ 10–15% vốn mua dần Spot theo từng nhịp chỉnh, duy trì kỷ luật không dùng đòn bẩy.",
-            "allocation_en": "Scale in 10–15% Spot tranches on dips; stay unlevered and disciplined.",
-            "rationale_vi": f"Áp lực bán trên {symbol} đã dịu bớt tại vùng giá chiết khấu (Stretch {rev_score:+d}, RSI14D {rsi14d}, MVRV {mvrv}) — phù hợp gom dần từng phần.",
-            "rationale_en": f"Selling pressure on {symbol} is easing at discounted valuation (Stretch {rev_score:+d}, RSI14D {rsi14d}, MVRV {mvrv}) — favorable for staged DCA.",
-            "watch_vi": "Tăng tốc gom nếu giá lấy lại MA200D/EMA50W kèm dòng tiền ETF dương.",
-            "watch_en": "Increase size once price reclaims MA200D/EMA50W with positive ETF flows.",
-        }
-
-    # 6b. Breakdown / Long-Squeeze Defense: Macro & flows RED while market is NOT oversold yet
-    if status == "RED" and rev_zone == "NEUTRAL":
+    # 5. RED -> do not add, however cheap it looks
+    if status == "RED":
         r_ls = fut.get("retail_ls_ratio")
         bb_w = spot.get("bb_width_20d_pct")
         extra_vi = []
@@ -1353,29 +1435,67 @@ def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str
         return {
             "action_code": "DEFENSIVE_TRIM",
             "tone": "caution",
-            "label_vi": "Phòng thủ gãy nền — Hạ tỷ trọng / Giữ tiền mặt",
-            "label_en": "Breakdown Defense — Trim Risk / Raise Cash",
-            "allocation_vi": "Ngừng mua mới (0%), hạ 15–25% vị thế ngắn hạn yếu để giữ tiền mặt phòng nhịp rũ thanh lý về hỗ trợ sâu hơn.",
-            "allocation_en": "Pause new buys (0%); trim 15–25% of tactical exposure to raise cash against a support breakdown / long flush.",
-            "rationale_vi": f"Xu hướng & dòng tiền {symbol} đã chuyển ĐỎ (CB Prem {cb_24h}%, ETF/Macro yếu) trong khi Stretch ({rev_score:+d}) chưa quá bán{tail_vi} — dư địa giảm và quét Long vẫn còn rộng.",
-            "rationale_en": f"{symbol} trend & institutional flows turned RED (CB Prem {cb_24h}%, weak ETF/Macro) while Stretch ({rev_score:+d}) is NOT oversold{tail_en} — breakdown and long-flush risk remains elevated.",
-            "watch_vi": "Chỉ gom lại khi giá chiết khấu vào vùng OVERSOLD/CAPITULATION, hoặc lấy lại MA200D/EMA50W kèm Coinbase Prem > 0%.",
-            "watch_en": "Wait for a deeper OVERSOLD/CAPITULATION discount, or a reclaim of MA200D/EMA50W with Coinbase Premium > 0%.",
+            "label_vi": "Rủi ro cao — Đừng mua thêm",
+            "label_en": "High Risk — Do Not Add",
+            "allocation_vi": "Ngừng mua mới cho tới khi rủi ro giảm. Đây không phải lệnh bán.",
+            "allocation_en": "Stop new buys until risk eases. This is not a sell order.",
+            "rationale_vi": f"Trạng thái chung của {symbol} đang RED (Stretch {rev_score:+d}){tail_vi}.",
+            "rationale_en": f"The overall {symbol} status is RED (Stretch {rev_score:+d}){tail_en}.",
+            "watch_vi": "Chờ trạng thái hết RED.",
+            "watch_en": "Wait for the status to leave RED.",
         }
 
-    # 7. Default -> Hold / Observe
+    # 6. Deep drop with unusual buying -> small buys only
+    us_absorbing = (cb_24h is not None and cb_24h >= cb["buy"]) and (cvd_24h is None or cvd_24h > 0)
+    flow_confirm = (etf_1d is not None and etf_1d >= 0) or (etf_5d is not None and etf_5d >= 0) or hr_state == "RECOVERY"
+    if bottom_zone and us_absorbing and flow_confirm:
+        return {
+            "action_code": "HEAVY_ACCUMULATE",
+            "tone": "strong_buy",
+            "label_vi": "Giá thấp, có lực mua — Vẫn chỉ mua phần nhỏ",
+            "label_en": "Low Price with Buyers — Still Small Buys Only",
+            "allocation_vi": f"Nếu mua: {BUY_LIMIT_VI}. Không ai chắc được đâu là đáy.",
+            "allocation_en": f"If you buy: {BUY_LIMIT_EN}. Nobody can confirm a bottom.",
+            "rationale_vi": f"{symbol} đã giảm sâu (Stretch {rev_score:+d}, MVRV {mvrv}) và Coinbase Premium đang dương hơn bình thường ({cb_24h:+.3f}%).",
+            "rationale_en": f"{symbol} has fallen a lot (Stretch {rev_score:+d}, MVRV {mvrv}) and the Coinbase Premium is above its normal range ({cb_24h:+.3f}%).",
+            "watch_vi": "Dừng mua nếu ETF rút mạnh hoặc giá giảm từ 5% trong một ngày.",
+            "watch_en": "Stop buying if ETF outflows turn heavy or price falls 5% in one day.",
+        }
+
+    # 7. Deep drop without heavy selling, or a dip in a healthy market -> small buys only
+    if bottom_zone or (status == "GREEN" and not dump_vi and rsi14d is not None and rsi14d <= 50 and (cb_24h is None or cb_24h > cb["sell"])):
+        return {
+            "action_code": "DCA_BUY",
+            "tone": "buy",
+            "label_vi": "Nếu mua, chỉ mua phần nhỏ đã định",
+            "label_en": "If You Buy, Keep It Small",
+            "allocation_vi": f"Nếu mua: {BUY_LIMIT_VI}. Giá thấp vẫn có thể giảm tiếp.",
+            "allocation_en": f"If you buy: {BUY_LIMIT_EN}. A low price can still go lower.",
+            "rationale_vi": f"{symbol}: Stretch {rev_score:+d}, RSI14D {rsi14d}, MVRV {mvrv}. Đây không phải dấu hiệu tạo đáy.",
+            "rationale_en": f"{symbol}: Stretch {rev_score:+d}, RSI14D {rsi14d}, MVRV {mvrv}. This is not a bottom signal.",
+            "watch_vi": "Dừng mua nếu ETF rút mạnh hoặc giá giảm từ 5% trong một ngày.",
+            "watch_en": "Stop buying if ETF outflows turn heavy or price falls 5% in one day.",
+        }
+
+    # 8. Default -> nothing to do, but say so when something is off
+    warned = status != "GREEN" or bool(dump_vi)
     return {
         "action_code": "HOLD_TREND",
-        "tone": "hold",
-        "label_vi": "Giữ hàng Spot / Quan sát",
-        "label_en": "Hold Spot / Stay Patient",
-        "allocation_vi": "Giữ nguyên vị thế hiện có; chưa có tín hiệu quá bán để gom mạnh hay quá nóng để xả.",
-        "allocation_en": "Maintain core Spot holdings; neither oversold enough to load aggressively nor overheated to sell.",
-        "rationale_vi": f"Thị trường {symbol} ở trạng thái {status} | {rev_zone} ({rev_score:+d}). Nên kiên nhẫn chờ điểm lệch rõ ràng hơn.",
-        "rationale_en": f"{symbol} sits in {status} | {rev_zone} ({rev_score:+d}). Wait for a clearer asymmetric entry or exit.",
-        "watch_vi": "Canh mua thêm khi về vùng OVERSOLD + CB Prem dương, hoặc chốt dần khi lên OVERHEATED.",
-        "watch_en": "Add on OVERSOLD dips with positive CB Premium, or trim into OVERHEATED rallies.",
+        "tone": "caution" if warned else "hold",
+        "label_vi": "Có cảnh báo — Đừng mua ngoài lịch định kỳ" if warned else "Không có tín hiệu — Không cần làm gì",
+        "label_en": "Some Warnings — No Buys Outside Your Schedule" if warned else "No Signal — Nothing to Do",
+        "allocation_vi": "Giữ nguyên. Nếu bạn mua định kỳ thì chỉ mua đúng số tiền đã định.",
+        "allocation_en": "Keep what you have. If you buy on a schedule, keep to the planned amount.",
+        "rationale_vi": f"{symbol} đang ở trạng thái {status} (Stretch {rev_score:+d})" + (f": {', '.join(dump_vi)}." if dump_vi else "."),
+        "rationale_en": f"{symbol} status is {status} (Stretch {rev_score:+d})" + (f": {', '.join(dump_en)}." if dump_en else "."),
+        "watch_vi": "App sẽ báo khi trạng thái thay đổi.",
+        "watch_en": "The app will alert you when the status changes.",
     }
+
+
+def last_known_status(prev_asset: dict[str, Any]) -> str | None:
+    """Last status computed from complete data, so an outage is not reported as a status change."""
+    return prev_asset.get("last_known_status") or prev_asset.get("status")
 
 
 def detect_triggers(
@@ -1391,7 +1511,6 @@ def detect_triggers(
 ) -> dict[str, Any]:
     deep_reasons: list[str] = []
     notify_reasons: list[str] = []
-    overall = btc_scored["status"]
 
     if prev is None:
         deep_reasons.append("initial_snapshot")
@@ -1401,8 +1520,8 @@ def detect_triggers(
             ("BTC", btc_scored, btc_spot, (prev.get("assets") or {}).get("BTC") or prev),
             ("ETH", eth_scored, eth_spot, (prev.get("assets") or {}).get("ETH") or {}),
         ):
-            p_st = prev_asset.get("status")
-            if p_st and p_st != cur_sc["status"]:
+            p_st = last_known_status(prev_asset)
+            if p_st and "UNKNOWN" not in (p_st, cur_sc["status"]) and p_st != cur_sc["status"]:
                 msg = f"{sym} đổi trạng thái {p_st} → {cur_sc['status']}"
                 deep_reasons.append(msg)
                 notify_reasons.append(msg)
@@ -1410,7 +1529,8 @@ def detect_triggers(
             p_zone = (prev_asset.get("reversal") or {}).get("zone")
             c_zone = cur_sc["reversal"]["zone"]
             if p_zone and p_zone != c_zone and c_zone in ("CAPITULATION", "EUPHORIA"):
-                msg = f"{sym} đảo chiều cực đoan: {p_zone} → {c_zone} ({cur_sc['reversal']['score']:+d})"
+                what = "giảm tới vùng hoảng loạn, không phải tín hiệu mua" if c_zone == "CAPITULATION" else "tăng tới vùng rất nóng, đừng mua đuổi"
+                msg = f"{sym} {what} (Stretch {cur_sc['reversal']['score']:+d})"
                 deep_reasons.append(msg)
                 notify_reasons.append(msg)
 
@@ -1468,7 +1588,7 @@ def detect_triggers(
 
     deep_reasons = list(dict.fromkeys(deep_reasons))
     notify_reasons = list(dict.fromkeys(notify_reasons))
-    if overall == "UNKNOWN":
+    if btc_spot.get("price") is None:
         deep_reasons = []
         notify_reasons = []
 
@@ -1498,8 +1618,8 @@ def collect_snapshot(force_refresh: bool = False) -> dict[str, Any]:
         f_yahoo = ex.submit(fetch_yahoo_macro, errors)
         f_btc_etf = ex.submit(fetch_cached, cache, "etf_btc", 3.0, fetch_btc_etf_flows, errors, now_ts, force_refresh)
         f_eth_etf = ex.submit(fetch_cached, cache, "etf_eth", 3.0, fetch_eth_etf_flows, errors, now_ts, force_refresh)
-        f_btc_oc = ex.submit(fetch_cached, cache, "onchain_btc", 6.0, fetch_btc_onchain_raw, errors, now_ts, force_refresh)
-        f_eth_oc = ex.submit(fetch_cached, cache, "onchain_eth", 6.0, fetch_eth_onchain_raw, errors, now_ts, force_refresh)
+        f_btc_oc = ex.submit(fetch_cached, cache, "onchain_btc", 6.0, fetch_btc_onchain_raw, errors, now_ts, force_refresh, True)
+        f_eth_oc = ex.submit(fetch_cached, cache, "onchain_eth", 6.0, fetch_eth_onchain_raw, errors, now_ts, force_refresh, True)
         f_fred = ex.submit(fetch_cached, cache, "fred", 12.0, fetch_fred_macro_raw, errors, now_ts, force_refresh)
 
         btc_spot = f_btc_spot.result()
@@ -1528,13 +1648,7 @@ def collect_snapshot(force_refresh: bool = False) -> dict[str, Any]:
             eth_spot[k] = internals[k]
 
     # Live BTC MVRV & STH-MVRV from spot price / realized bases
-    if btc_spot.get("price"):
-        if btc_oc.get("realized_price"):
-            btc_oc["mvrv"] = rnd(btc_spot["price"] / btc_oc["realized_price"], 3)
-        elif btc_oc.get("mvrv_cm") is not None:
-            btc_oc["mvrv"] = btc_oc["mvrv_cm"]
-        if btc_oc.get("sth_realized_price"):
-            btc_oc["sth_mvrv"] = rnd(btc_spot["price"] / btc_oc["sth_realized_price"], 3)
+    btc_oc = with_live_price(btc_oc, btc_spot.get("price"), now_utc)
 
     btc_scored = score_asset("BTC", btc_spot, btc_fut, stablecoins, fng, macro, btc_etf, btc_oc)
     eth_scored = score_asset("ETH", eth_spot, eth_fut, stablecoins, fng, macro, eth_etf, eth_oc)
@@ -1579,6 +1693,9 @@ def collect_snapshot(force_refresh: bool = False) -> dict[str, Any]:
 
     prev = load_json_if_exists(LATEST_SNAPSHOT_PATH)
     last_ai = load_json_if_exists(LATEST_AI_PATH)
+    for sym, bundle in (("BTC", btc_bundle), ("ETH", eth_bundle)):
+        prev_asset = ((prev or {}).get("assets") or {}).get(sym) or {}
+        bundle["last_known_status"] = last_known_status(prev_asset) if bundle["status"] == "UNKNOWN" else bundle["status"]
     triggers = detect_triggers(btc_scored, eth_scored, btc_spot, eth_spot, btc_fut, macro, prev, last_ai, now_utc)
 
     snapshot: dict[str, Any] = {
@@ -1612,7 +1729,7 @@ def collect_snapshot(force_refresh: bool = False) -> dict[str, Any]:
 
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     SLOW_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
-    if snapshot["status"] != "UNKNOWN":
+    if btc_spot.get("price") is not None:
         LATEST_SNAPSHOT_PATH.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
     return snapshot
 
@@ -1634,6 +1751,44 @@ def run_self_test() -> None:
     assert eth_etf["flow_1d_usd"] == -84900000.0
     assert eth_etf["flagship_1d_usd"] == -90500000.0
     assert eth_etf["streak_days"] == -2
+
+    # A row with "-" in every fund is not published yet (or a holiday); a row of real zeros is a trading day
+    pending = parse_farside_etf_html(
+        """
+        <tr><th>Date</th><th>IBIT</th><th>FBTC</th><th>Total</th></tr>
+        <tr><td>22 Dec 2026</td><td>0.0</td><td>0.0</td><td>0.0</td></tr>
+        <tr><td>23 Dec 2026</td><td>14.7</td><td>5.1</td><td>19.8</td></tr>
+        <tr><td>24 Dec 2026</td><td>-</td><td>-</td><td>0.0</td></tr>
+        """
+    )
+    assert pending["last_date"] == "23 Dec 2026" and pending["flow_1d_usd"] == 19800000.0, pending
+    assert pending["flow_5d_usd"] == 19800000.0
+
+    # Realized price comes from Coin Metrics (1 day old); the newest row may still miss a metric
+    cm_out = parse_coinmetrics(
+        [
+            {"time": "2026-12-22T00:00:00Z", "CapMVRVCur": "0.95", "PriceUSD": "47500"},
+            {"time": "2026-12-23T00:00:00Z", "CapMVRVCur": None, "PriceUSD": "47000"},
+        ]
+    )
+    assert cm_out == {"mvrv_cm": 0.95, "mvrv_cm_date": "2026-12-22", "realized_price": 50000.0}, cm_out
+
+    # Free SOPR runs about 7 days late: it must not confirm a RED on-chain pillar
+    oc_raw = {"realized_price": 50000.0, "sth_realized_price": 75000.0, "sopr": 0.87, "onchain_date": "2026-11-17"}
+    oc_old = with_live_price(oc_raw, 60000.0, datetime(2026, 11, 24, tzinfo=timezone.utc))
+    oc_new = with_live_price(oc_raw, 60000.0, datetime(2026, 11, 18, tzinfo=timezone.utc))
+    assert oc_old["onchain_age_days"] == 7 and oc_old["mvrv"] == 1.2 and oc_old["sth_mvrv"] == 0.8, oc_old
+    assert score_asset("BTC", {"price": 60000.0}, {}, {}, {}, {}, {}, oc_old)["pillars"]["onchain"] == "YELLOW"
+    assert score_asset("BTC", {"price": 60000.0}, {}, {}, {}, {}, {}, oc_new)["pillars"]["onchain"] == "RED"
+
+    assert score_asset("BTC", {"price": 60000.0}, {}, {}, {}, {}, {}, {**oc_new, "onchain_age_days": None})["pillars"]["onchain"] == "YELLOW", "SOPR of unknown age"
+
+    # One failed on-chain source keeps its last dated value instead of wiping it for the whole cache period
+    slow_cache = {"oc": {"ts": 0, "data": {"mvrv_cm": 0.95, "mvrv_cm_date": "2026-12-22", "realized_price": 50000.0, "hash_ribbons_state": "HEALTHY"}}}
+    cache_errors: list[str] = []
+    kept = fetch_cached(slow_cache, "oc", 6.0, lambda: {"hash_ribbons_state": "RECOVERY"}, cache_errors, 1e9, keep_old_fields=True)
+    assert kept["realized_price"] == 50000.0 and kept["mvrv_cm_date"] == "2026-12-22" and kept["hash_ribbons_state"] == "RECOVERY", kept
+    assert len(cache_errors) == 1 and "realized_price" in cache_errors[0], cache_errors
 
     # FRED Net Liquidity units
     nl = compute_us_net_liquidity_billions([("2026-11-18", 7000000.0)], [("2026-11-18", 800000.0)], [("2026-11-18", 200.0)])
@@ -1670,6 +1825,102 @@ def run_self_test() -> None:
     assert set(fc["horizons"].keys()) == {"12h", "1d", "3d", "1w", "1m", "1q"}
     for h, hd in fc["horizons"].items():
         assert hd["low_price"] < hd["target_price"] < hd["high_price"], f"Invalid band for {h}: {hd}"
+
+    # Coinbase Premium: same USD price on both venues reads ~0 even when USDT trades below $1
+    hrs = [1_800_000_000 + i * 3600 for i in range(24)]
+    prem = compute_coinbase_premium(
+        [[h, 0, 0, 0, 99900.0] for h in hrs],
+        [[h * 1000, 0, 0, 0, "100000.0"] for h in hrs],
+        [[h, 0, 0, 0, 0.999] for h in hrs],
+    )
+    assert prem["coinbase_premium_24h_pct"] == 0.0, prem
+
+    # Missing sources must not look like an improvement (RED -> GREEN), alert, or advise buying
+    ok_spot = {"price": 60000.0, "ma200d": 55000.0, "ma200w": 40000.0, "ema50w": 55000.0, "change_24h_pct": 0.5, "change_7d_pct": 1.0, "coinbase_premium_24h_pct": 0.01, "coinbase_premium_7d_pct": 0.01, "spot_cvd_7d_usd": 50e6}
+    ok_fut = {"agg_funding_8h_pct": 0.005, "retail_ls_ratio": 1.5}
+    ok_stbl = {"change_30d_usd": 2e9, "change_7d_usd": 1e9}
+    ok_macro = {"us10y": {"value": 4.0}, "hy_spread_pct": 3.0, "qqq": {"change_1d_pct": 0.5, "change_5d_pct": 1.0}, "vix": {"value": 15.0}}
+    ok_oc = {"mvrv": 1.5, "sth_mvrv": 1.1}
+
+    def score_btc(macro: dict[str, Any], etf: dict[str, Any]) -> dict[str, Any]:
+        return score_asset("BTC", ok_spot, ok_fut, ok_stbl, {}, macro, etf, ok_oc)
+
+    healthy = score_btc(ok_macro, {"flow_5d_usd": 100e6})
+    stressed = score_btc({**ok_macro, "us10y": {"value": 4.9}}, {"flow_5d_usd": -2e9})
+    outage = score_btc({"hy_spread_pct": 3.0}, {})
+    assert healthy["status"] == "GREEN", healthy
+    no_sth = score_asset("BTC", ok_spot, ok_fut, ok_stbl, {}, ok_macro, {"flow_5d_usd": 100e6}, {"mvrv": 1.5})
+    assert no_sth["status"] == "GREEN", "the rate-limited STH/SOPR source alone must not blank the status"
+    assert stressed["status"] == "RED", stressed
+    assert outage["status"] == "UNKNOWN", outage
+    assert [k for k, v in outage["pillars"].items() if v == "UNKNOWN"] == ["liquidity", "macro", "equities"], outage["pillars"]
+
+    def alerts(cur: dict[str, Any], prev_asset: dict[str, Any], price: float = 60000.0) -> list[str]:
+        prev_snap = {"assets": {"BTC": {"spot": ok_spot, **prev_asset}}}
+        return detect_triggers(cur, healthy, {**ok_spot, "price": price}, {}, {}, {}, prev_snap, None, now)["notify_reasons"]
+
+    assert alerts(healthy, stressed) == ["BTC đổi trạng thái RED → GREEN"]
+    assert alerts(outage, stressed) == []
+    assert alerts(stressed, {**outage, "last_known_status": "RED"}) == []
+    assert alerts(healthy, {**outage, "last_known_status": "RED"}) == ["BTC đổi trạng thái RED → GREEN"]
+    assert len(alerts(outage, stressed, price=57000.0)) == 1, "price alerts must survive an outage"
+    s_out = compute_spot_suggestion("BTC", {**outage, "reversal": {"zone": "OVERSOLD", "score": -40}, "spot": ok_spot}, {})
+    assert s_out["action_code"] == "WAIT_DATA", s_out
+
+    # One missing source must not crash the run while the others signal stress
+    assert score_btc({"spx": {"change_5d_pct": -5.0}}, {})["pillars"]["equities"] == "RED"
+    assert score_btc({"us10y": {"value": 4.5, "change_20d_bps": 50.0}}, {})["pillars"]["macro"] == "RED"
+    assert score_asset("BTC", ok_spot, ok_fut, ok_stbl, {}, ok_macro, {}, {"nupl": 0.75, "sopr": 1.02, "onchain_age_days": 1})["pillars"]["onchain"] == "RED"
+    s_nocb = compute_spot_suggestion("BTC", {"status": "RED", "reversal": {"zone": "OVERSOLD", "score": -40}, "etf": {"flow_5d_usd": -9e8}}, {})
+    assert s_nocb["action_code"] == "WAIT_CAPITULATION", s_nocb
+
+    # The USDT-adjusted premium normally stays within +/-0.02%: only an unusual reading may count as US selling
+    def spot_flow(premium: float) -> str:
+        return score_asset("BTC", {**ok_spot, "coinbase_premium_24h_pct": premium}, ok_fut, ok_stbl, {}, ok_macro, {}, ok_oc)["pillars"]["spot_flow"]
+
+    assert spot_flow(-0.004) == "GREEN" and spot_flow(-0.012) == "YELLOW"
+
+    # Advice for a lay reader: no bottom calls, no sell orders, no reason that is not true right now
+    s_rally = compute_spot_suggestion(
+        "ETH",
+        {"status": "RED", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"change_7d_pct": 9.9, "spot_vol_ratio": 0.7, "coinbase_premium_24h_pct": 0.0}, "etf": {"flow_5d_usd": 23e6}},
+        {},
+    )
+    assert s_rally["action_code"] == "WAIT_THIN_RALLY" and "ETF" not in s_rally["rationale_vi"] and "Coinbase" not in s_rally["rationale_vi"], s_rally
+    s_hot = compute_spot_suggestion("BTC", {"status": "GREEN", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"rsi14d": 75}}, {})
+    s_cheap = compute_spot_suggestion("BTC", {"status": "YELLOW", "reversal": {"zone": "OVERSOLD", "score": -40}}, {})
+    s_deep = compute_spot_suggestion("BTC", {"status": "YELLOW", "reversal": {"zone": "CAPITULATION", "score": -70}, "spot": {"coinbase_premium_24h_pct": 0.04}, "etf": {"flow_1d_usd": 2e8}}, {})
+    s_risk = compute_spot_suggestion("BTC", {"status": "RED", "reversal": {"zone": "NEUTRAL", "score": 0}}, {})
+    assert [x["action_code"] for x in (s_hot, s_cheap, s_deep, s_risk)] == ["DCA_SELL", "DCA_BUY", "HEAVY_ACCUMULATE", "DEFENSIVE_TRIM"]
+    for sug in (s_rally, s_hot, s_cheap, s_deep, s_risk):
+        shown = f"{sug['label_vi']} {sug['allocation_vi']}".lower()
+        for phrase in ("gom mạnh", "đáy xác nhận", "25–40", "15–25", "10–20%", "chốt lời bán", "giải ngân mạnh"):
+            assert phrase not in shown, (sug["action_code"], phrase)
+    for sug in (s_cheap, s_deep):
+        assert BUY_LIMIT_VI in sug["allocation_vi"], sug
+    # Heavy ETF outflow wins over every buy text, whatever the status or the Coinbase Premium
+    for st, cb_now in (("YELLOW", 0.0), ("GREEN", 0.04)):
+        s_out5 = compute_spot_suggestion("BTC", {"status": st, "reversal": {"zone": "OVERSOLD", "score": -40}, "spot": {"coinbase_premium_24h_pct": cb_now}, "etf": {"flow_1d_usd": 1e8, "flow_5d_usd": -9e8}}, {})
+        assert s_out5["action_code"] == "WAIT_CAPITULATION" and "ETF" in s_out5["rationale_vi"], s_out5
+
+    # RED always means "do not add": no buy tone in any zone
+    for zone, score in (("CAPITULATION", -70), ("OVERSOLD", -40), ("NEUTRAL", 0)):
+        s_red = compute_spot_suggestion("BTC", {"status": "RED", "reversal": {"zone": zone, "score": score}, "spot": {"coinbase_premium_24h_pct": 0.04}, "etf": {"flow_1d_usd": 2e8}}, {})
+        assert s_red["action_code"] == "DEFENSIVE_TRIM", s_red
+    # A buy text never appears while its own stop condition is already true
+    for sp, et in (({"change_24h_pct": -8.0}, {}), ({"rsi14d": 45, "change_24h_pct": -1.0}, {"flow_5d_usd": -6e8})):
+        for zone, score in (("OVERSOLD", -40), ("NEUTRAL", 0)):
+            s_stop = compute_spot_suggestion("BTC", {"status": "GREEN", "reversal": {"zone": zone, "score": score}, "spot": {"rsi14d": 45, **sp}, "etf": et}, {})
+            assert s_stop["tone"] in ("wait", "caution"), s_stop
+    # Texts match the state they describe
+    s_hotdrop = compute_spot_suggestion("BTC", {"status": "YELLOW", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"change_24h_pct": -8.0, "change_7d_pct": -12.0}, "futures": {"agg_funding_8h_pct": 0.036}}, {})
+    assert s_hotdrop["action_code"] == "DCA_SELL" and "tăng" not in s_hotdrop["allocation_vi"] and "đuổi" not in s_hotdrop["label_vi"], s_hotdrop
+    s_warn = compute_spot_suggestion("BTC", {"status": "YELLOW", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"rsi14d": 55}}, {})
+    s_calm = compute_spot_suggestion("BTC", {"status": "GREEN", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"rsi14d": 55}}, {})
+    assert s_warn["tone"] == "caution" and "cảnh báo" in s_warn["label_vi"].lower(), s_warn
+    assert s_calm["tone"] == "hold" and "Không có tín hiệu" in s_calm["label_vi"], s_calm
+    panic = {**healthy, "reversal": {"zone": "CAPITULATION", "score": -60, "signals": []}}
+    assert "đảo chiều" not in " ".join(alerts(panic, {**healthy, "reversal": {"zone": "OVERSOLD"}})), "a deeper fall is not a reversal"
 
     # Spot suggestion tests: thin rally trap + confirmed bottom + euphoria
     s_thin = compute_spot_suggestion(
