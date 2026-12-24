@@ -3,18 +3,17 @@ importScripts("https://www.gstatic.com/firebasejs/11.0.2/firebase-messaging-comp
 importScripts("/firebase-config.js");
 
 // Unified Service Worker: PWA shell + FCM background push (single SW avoids scope collision)
-const CACHE_NAME = "btc-radar-shell-v16";
+const CACHE_NAME = "btc-radar-shell-v17";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
-  "/styles.css?v=16",
-  "/app.js?v=16",
+  "/styles.css?v=17",
+  "/app.js?v=17",
   "/buy-guard.js",
   "/firebase-config.js",
   "/manifest.json",
   "/icon.svg?v=12",
   "/icon-192.png?v=12",
-  "/assets/hero-btc-dome.jpg",
 ];
 
 self.addEventListener("install", (event) => {

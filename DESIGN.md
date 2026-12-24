@@ -283,7 +283,7 @@ All surfaces and semantic status cues maintain >= 4.5:1 contrast across both dar
 
 ## Layout
 
-- **Main Shell**: Single centered column (`max-width: 1000px`, `18px` gutters) ordering information by decision priority: Hero -> Risk Light Card -> Panic Card -> Signals, with 7 Pillars, Buy Limit, Scorecard, and History on their own tabs.
+- **Main Shell**: Single centered column (`max-width: 1000px`, `18px` gutters) ordering information by decision priority: Price -> Risk Light Card -> Buy Limit Line -> Mood Card (extremes only) -> AI Summary. Tabs: Today, Buy Limit, Scorecard, History. The 7 pillars and market jargon live on a details page opened from Today.
 - **Responsive Breakpoint (`<= 680px`)**: Topbar stacks asset switcher full-width on row 2; desktop `.view-nav` hides in favor of fixed 4-tab `.mobile-bottom-nav` (`min-height: 48px` targets + safe-area inset); shell adds `92px` bottom padding.
 
 ## Elevation & Depth

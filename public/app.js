@@ -7,7 +7,6 @@ import { BUY_LIMITS, buyAllowance } from "./buy-guard.js";
 
 const $ = (id) => document.getElementById(id);
 
-const PILLAR_KEYS = ["spot_flow", "liquidity", "cycle", "derivatives", "macro", "equities", "onchain"];
 
 const I18N = {
   vi: {
@@ -18,8 +17,7 @@ const I18N = {
     authHint: "Chỉ tài khoản Gmail chủ sở hữu trong Firestore Rules mới được phép truy cập.",
     menuLang: "Ngôn ngữ",
     menuTour: "Hướng dẫn nhanh",
-    navOverview: "Tổng quan",
-    navPillars: "7 Trụ",
+    navOverview: "Hôm nay",
     navBuy: "Tiền mua",
     navScore: "Sổ điểm",
     navHistory: "Lịch sử",
@@ -30,10 +28,13 @@ const I18N = {
     noSignals: "Chưa có cờ rủi ro hay nén cực đoan.",
     noRisk: "Không có cảnh báo rủi ro.",
     noRev: "Chưa chạm vùng quá bán/quá mua.",
-    pillarsHeading: (s) => `7 Trụ Radar · ${s}`,
-    pillarsSub: "Số liệu nền, không phải đèn cảnh báo. Chạm từng quả cầu để xem",
-    histHeading: (s) => `Lịch sử 24 Nhịp · ${s}`,
-    histSub: "Đồng bộ Firestore thời gian thực theo tài sản chọn",
+    pillarsHeading: (s) => `Số liệu chi tiết · ${s}`,
+    pillarsSub: "Dành cho ai muốn xem kỹ. Đây không phải đèn cảnh báo.",
+    detailBack: "Quay lại",
+    detailOpen: "Xem số liệu chi tiết",
+    scoreHow: "Cách chấm điểm",
+    histHeading: (s) => `Lịch sử · ${s}`,
+    histSub: "24 lần cập nhật gần nhất",
   },
   en: {
     login: "Sign in",
@@ -43,8 +44,7 @@ const I18N = {
     authHint: "Access is restricted to the owner Gmail configured in Firestore Rules.",
     menuLang: "Language",
     menuTour: "Quick Tour",
-    navOverview: "Overview",
-    navPillars: "7 Pillars",
+    navOverview: "Today",
     navBuy: "Buy limit",
     navScore: "Scorecard",
     navHistory: "History",
@@ -55,10 +55,13 @@ const I18N = {
     noSignals: "No active risk flags or extreme signals.",
     noRisk: "No active risk flags.",
     noRev: "Not in extreme oversold/overheated zone.",
-    pillarsHeading: (s) => `7 Radar Pillars · ${s}`,
-    pillarsSub: "Background readings, not the risk light. Tap any orb",
-    histHeading: (s) => `History (24 Runs) · ${s}`,
-    histSub: "Real-time Firestore history for active asset",
+    pillarsHeading: (s) => `Detailed readings · ${s}`,
+    pillarsSub: "For a closer look. This is not the risk light.",
+    detailBack: "Back",
+    detailOpen: "See detailed readings",
+    scoreHow: "How scoring works",
+    histHeading: (s) => `History · ${s}`,
+    histSub: "The last 24 updates",
   },
 };
 
@@ -161,7 +164,7 @@ const GLOSSARY = {
   },
 };
 
-const TOUR_DONE_KEY = "crypto_radar_tour_done_v13";
+const TOUR_DONE_KEY = "crypto_radar_tour_done_v14";
 
 const TOUR_STEPS = [
   {
@@ -190,7 +193,7 @@ const TOUR_STEPS = [
   },
   {
     view: "score",
-    selector: "#score-kpis",
+    selector: "#score-summary",
     titleVi: "App tự chấm điểm",
     descVi: "Mỗi cảnh báo được ghi lại và chấm đúng hay sai sau 14 ngày. Nếu đèn đỏ không còn đúng hơn ngày thường đủ rõ, app tự hạ nó xuống vàng.",
     titleEn: "The App Scores Itself",
@@ -206,6 +209,7 @@ const state = {
   capital: Math.max(100, Number(localStorage.getItem("crypto_radar_capital")) || 5000),
   activeOrb: "spot_flow",
   signalsExpanded: false,
+  dangerOpen: false,
   tourActive: false,
   tourStep: 0,
   snapshot: null,
@@ -214,7 +218,6 @@ const state = {
 
 const t = () => I18N[state.lang] || I18N.vi;
 const fmtUsd = (v, digits = 0) => (typeof v === "number" ? `$${v.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits })}` : "--");
-const fmtSignedUsd = (v, digits = 0) => (typeof v === "number" ? `${v >= 0 ? "+" : "-"}$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits })}` : "--");
 const fmtPrice = (v, sym) => {
   if (typeof v !== "number") return "--";
   const d = sym === "ETH" || v < 5000 ? 2 : 0;
@@ -225,6 +228,15 @@ const fmtM = (v) => (typeof v === "number" ? `${v >= 0 ? "+" : ""}${(v / 1e6).to
 const fmtBps = (v) => (typeof v === "number" ? `${v >= 0 ? "+" : ""}${v.toFixed(0)}bps` : "--");
 const fmtPct = (v, digits = 2) => (typeof v === "number" ? `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%` : "--");
 const clsSign = (v) => (typeof v !== "number" ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "");
+
+// "14:00 hôm nay", or "14:00 25/12" when it is not today
+function clockTime(when) {
+  const d = new Date(when);
+  if (Number.isNaN(d.getTime())) return "--";
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() !== new Date().toDateString()) return `${time} ${day(d)}`;
+  return `${time} ${state.lang === "en" ? "today" : "hôm nay"}`;
+}
 
 // 25/12 in both languages
 const day = (when) => new Date(when).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit" });
@@ -364,16 +376,18 @@ function applyLangStatic() {
   $("lbl-drawer-risk").textContent = tr.drawerRisk;
   $("lbl-drawer-rev").textContent = tr.drawerRev;
   $("lbl-nav-overview").textContent = tr.navOverview;
-  $("lbl-nav-pillars").textContent = tr.navPillars;
   $("lbl-nav-buy").textContent = tr.navBuy;
   $("lbl-nav-score").textContent = tr.navScore;
   $("lbl-nav-history").textContent = tr.navHistory;
+  $("lbl-detail-open").textContent = tr.detailOpen;
+  $("lbl-detail-back").textContent = tr.detailBack;
+  $("score-how-title").textContent = tr.scoreHow;
 }
 
 function setActiveView(view) {
   state.view = view;
   document.querySelectorAll(".nav-tab").forEach((b) => {
-    const on = b.dataset.view === view;
+    const on = b.dataset.view === (view === "pillars" ? "overview" : view);
     b.classList.toggle("active", on);
   });
   ["overview", "pillars", "buy", "score", "history"].forEach((v) => {
@@ -386,13 +400,14 @@ function setActiveView(view) {
   }
   closeGlossary();
   closeMenuPopover();
+  window.scrollTo(0, 0);
 }
 
 const LIGHT_LEVELS = {
-  RED: { cls: "light-red", vi: "ĐÈN ĐỎ — Đừng mua thêm", en: "RED — Do not add", shortVi: "ĐỎ", shortEn: "RED", halo: "halo-coral", bar: "#fb7185" },
-  YELLOW: { cls: "light-yellow", vi: "ĐÈN VÀNG — Đừng mua đuổi", en: "YELLOW — Do not chase", shortVi: "VÀNG", shortEn: "YLW", halo: "halo-amber", bar: "#fbbf24" },
-  GREY: { cls: "light-grey", vi: "ĐÈN XÁM — Không có cảnh báo", en: "GREY — No warning", shortVi: "XÁM", shortEn: "GREY", halo: "halo-cyan", bar: "#94a3b8" },
-  UNKNOWN: { cls: "light-unknown", vi: "THIẾU DỮ LIỆU — Chưa kết luận", en: "NO DATA — No call", shortVi: "--", shortEn: "--", halo: "halo-cyan", bar: "#64748b" },
+  RED: { cls: "light-red", vi: "ĐÈN ĐỎ", en: "RED LIGHT", shortVi: "ĐỎ", shortEn: "RED", halo: "halo-coral" },
+  YELLOW: { cls: "light-yellow", vi: "ĐÈN VÀNG", en: "YELLOW LIGHT", shortVi: "VÀNG", shortEn: "YLW", halo: "halo-amber" },
+  GREY: { cls: "light-grey", vi: "ĐÈN XÁM", en: "GREY LIGHT", shortVi: "XÁM", shortEn: "GREY", halo: "halo-cyan" },
+  UNKNOWN: { cls: "light-unknown", vi: "THIẾU DỮ LIỆU", en: "NO DATA", shortVi: "--", shortEn: "--", halo: "halo-cyan" },
 };
 
 const SIGNAL_LABELS = {
@@ -410,137 +425,164 @@ const isOldSnapshot = (snap) => !((Date.now() - Date.parse(snap?.timestamp_utc))
 const signalName = (key) => (SIGNAL_LABELS[key] || [key, key])[state.lang === "en" ? 1 : 0];
 const lightOf = (asset) => LIGHT_LEVELS[asset?.light?.level] || LIGHT_LEVELS.UNKNOWN;
 
+// One instruction and one plain reason, without market jargon
+function lightMessage(asset) {
+  const light = asset.light;
+  const sug = asset.spot_suggestion || {};
+  const code = sug.action_code;
+  const up7 = asset.spot?.change_7d_pct;
+  const on = Object.keys(light.signals || {}).filter((k) => light.signals[k]).map(signalName).map((x) => x[0].toLowerCase() + x.slice(1));
+  const pick = (vi, en) => (state.lang === "en" ? en : vi);
+
+  if (light.level === "UNKNOWN") {
+    return [pick("Chưa kết luận", "No call yet"), pick("Một số nguồn dữ liệu đang lỗi. Chờ lần cập nhật sau.", "Some sources are down. Wait for the next update.")];
+  }
+  if (light.level === "RED") {
+    return [pick("Đừng mua thêm", "Do not add"), light.held_from_utc
+      ? pick(`Hai dấu hiệu nguy hiểm cùng bật lần cuối ngày ${day(light.held_from_utc)}. Đèn đỏ được giữ thêm 7 ngày.`, `Two danger signs were last on together on ${day(light.held_from_utc)}. Red stays on for 7 more days.`)
+      : pick(`Nhiều dấu hiệu nguy hiểm cùng bật: ${on.join(", ")}.`, `Several danger signs are on together: ${on.join(", ")}.`)];
+  }
+  if (light.level === "GREY") {
+    return [pick("Không có cảnh báo", "No warning"), pick("Chưa thấy dấu hiệu nguy hiểm. Không có nghĩa là an toàn để mua mạnh.", "No danger sign seen. That does not mean it is safe to buy big.")];
+  }
+  // YELLOW
+  if (light.demoted) {
+    return [pick("Chưa nên mua thêm", "Better not to add"), pick("Có từ 2 dấu hiệu nguy hiểm, nhưng gần đây kiểu cảnh báo này hay sai nên app hạ từ đỏ xuống vàng.", "Two or more danger signs, but this warning has often been wrong lately, so red was lowered to yellow.")];
+  }
+  if (code === "WAIT_THIN_RALLY") {
+    // The collector's sentence lists what is weak after "nhưng" / "but"
+    const weak = (pick(sug.rationale_vi, sug.rationale_en) || "").split(pick(" nhưng ", " but "))[1] || pick("lực mua yếu.", "buying is weak.");
+    const day1 = asset.spot?.change_24h_pct;
+    const rise = up7 >= 3 ? pick(`Giá tăng ${up7.toFixed(0)}% trong 7 ngày`, `Price rose ${up7.toFixed(0)}% in 7 days`) : pick(`Giá tăng ${day1?.toFixed(0)}% trong 24 giờ`, `Price rose ${day1?.toFixed(0)}% in 24 hours`);
+    return [pick("Đừng mua đuổi", "Do not chase"), `${rise} ${pick("nhưng", "but")} ${weak}`];
+  }
+  if (code === "WAIT_CAPITULATION") return [pick("Chưa nên mua thêm", "Better not to add"), pick("Giá đã giảm sâu mà bên bán vẫn còn mạnh.", "Price has fallen a lot and sellers are still strong.")];
+  if (code === "TAKE_PROFIT_EUPHORIA" || code === "DCA_SELL") return [pick("Đừng mua đuổi", "Do not chase"), pick("Thị trường đang nóng hơn bình thường.", "The market is hotter than usual.")];
+  if (on.length) return [pick("Chưa nên mua thêm", "Better not to add"), pick(`Có 1 dấu hiệu nguy hiểm: ${on[0]}.`, `One danger sign is on: ${on[0]}.`)];
+  if (up7 >= 8) return [pick("Đừng mua đuổi", "Do not chase"), pick(`Giá vừa tăng ${up7.toFixed(0)}% trong 7 ngày.`, `Price just rose ${up7.toFixed(0)}% in 7 days.`)];
+  return [pick("Chưa nên mua thêm", "Better not to add"), pick("Xu hướng chung đang xấu.", "The overall trend is bad.")];
+}
+
 function renderLightCard(asset, snap) {
   const isEn = state.lang === "en";
   const card = $("light-card");
-  if (!asset.light || isOldSnapshot(snap)) {
-    const none = LIGHT_LEVELS.UNKNOWN;
-    const last = lightOf(asset);
-    const why = !asset.light
-      ? (isEn ? "Waiting for data from the new version." : "Chờ dữ liệu từ bản mới.")
-      : (isEn
-          ? `The data is old (${snap.timestamp_vn || "--"}), so it says nothing about now. Last light: ${last.shortEn}.`
-          : `Dữ liệu đã cũ (${snap.timestamp_vn || "--"}), không nói được gì về hiện tại. Đèn lần cuối: ${last.shortVi}.`);
-    card.className = `light-card ${none.cls}`;
+  const frame = (look, headline, body, extra = "") => {
+    card.className = `light-card ${look.cls}`;
     card.innerHTML = `
-      <div class="light-title"><span class="light-dot" aria-hidden="true"></span>${escapeHtml(isEn ? none.en : none.vi)}</div>
-      <div class="light-note">${escapeHtml(why)}</div>`;
+      <div class="light-title"><span class="light-dot" aria-hidden="true"></span>${escapeHtml(isEn ? look.en : look.vi)}</div>
+      <div class="light-headline">${escapeHtml(headline)}</div>
+      <div class="light-advice">${escapeHtml(body)}</div>
+      ${extra}
+      <div class="light-time">${isEn ? "Updated" : "Cập nhật"} ${escapeHtml(clockTime(snap.timestamp_utc))}</div>`;
+  };
+  const noCall = isEn ? "No call yet" : "Chưa kết luận";
+  if (!asset.light) {
+    frame(LIGHT_LEVELS.UNKNOWN, noCall, isEn ? "Waiting for data from the new version." : "Chờ dữ liệu từ bản mới.");
     return;
   }
-  const light = asset.light;
-  const look = lightOf(asset);
-  const rec = light.record;
-  const sug = asset.spot_suggestion || {};
-  let note = "";
-  if (light.level === "RED" && rec) {
-    const live = rec.live_alerts ? (isEn ? `, live ${rec.live_hits}/${rec.live_alerts}` : `, từ khi chạy thật ${rec.live_hits}/${rec.live_alerts}`) : "";
-    note = isEn
-      ? `In the past, price fell 10% or more within 14 days in ${rec.history_hits} of ${rec.history_alerts} such cases${live}. On an ordinary day: about ${rec.base_pct}%.`
-      : `Trước đây ${rec.history_hits}/${rec.history_alerts} lần như vậy giá giảm từ 10% trong 14 ngày${live}. Ngày thường: khoảng ${rec.base_pct}%.`;
-    if (light.held_from_utc) {
-      note = (isEn
-        ? `Two danger signs were last on together on ${day(light.held_from_utc)}; red stays on for 7 days after that. `
-        : `Hai dấu hiệu cùng bật lần cuối ngày ${day(light.held_from_utc)}, đèn đỏ được giữ thêm 7 ngày. `) + note;
-    }
-  } else if (light.demoted) {
-    note = isEn
-      ? "Two danger signs are on, but this warning has been wrong too often lately, so it is shown as yellow."
-      : "Có từ 2 dấu hiệu cùng bật, nhưng gần đây kiểu cảnh báo này sai nhiều nên app hạ xuống vàng.";
-  } else if (light.level === "YELLOW") {
-    note = isEn ? "A discipline reminder. Yellow has not been shown to predict a fall." : "Đây là lời nhắc kỷ luật. Đèn vàng chưa chứng minh được là báo trước giá giảm.";
-  } else if (light.level === "GREY" && rec) {
-    note = isEn
-      ? `Grey does not mean safe: on an ordinary day the chance of a 10% fall within 14 days is still about ${rec.base_pct}%.`
-      : `Xám không có nghĩa là an toàn: ngày thường vẫn có khoảng ${rec.base_pct}% khả năng giá giảm từ 10% trong 14 ngày.`;
-  } else if (light.level === "UNKNOWN") {
-    note = isEn ? "Some sources are down. Wait for the next update." : "Một số nguồn dữ liệu đang lỗi. Chờ lần cập nhật sau.";
+  if (isOldSnapshot(snap)) {
+    const last = lightOf(asset);
+    frame(LIGHT_LEVELS.UNKNOWN, noCall, isEn
+      ? `The data is old and says nothing about now. Last light: ${last.shortEn}.`
+      : `Dữ liệu đã cũ, không nói được gì về hiện tại. Đèn lần cuối: ${last.shortVi}.`);
+    return;
   }
-  const signals = Object.entries(light.signals || {}).map(([key, on]) => {
+
+  const { level, signals = {}, record: rec } = asset.light;
+  const [headline, reason] = lightMessage(asset);
+  let note = "";
+  if (level === "RED" && rec) {
+    note = isEn
+      ? `Such cases were followed by a fall of 10% or more within 14 days ${rec.history_hits} times out of ${rec.history_alerts}. On an ordinary day: about ${rec.base_pct}%. This is not a sell order.`
+      : `Trước đây ${rec.history_hits} trên ${rec.history_alerts} lần như vậy giá giảm từ 10% trong 14 ngày. Ngày thường: khoảng ${rec.base_pct}%. Đây không phải lệnh bán.`;
+  } else if (level === "YELLOW") {
+    note = isEn ? "A reminder, not a prediction that price will fall." : "Đây là lời nhắc, không phải dự báo giá sẽ giảm.";
+  } else if (level === "GREY" && rec) {
+    note = isEn
+      ? `On an ordinary day there is still about a ${rec.base_pct}% chance of a 10% fall within 14 days.`
+      : `Ngày thường vẫn có khoảng ${rec.base_pct}% khả năng giá giảm từ 10% trong 14 ngày.`;
+  }
+  const keys = Object.keys(signals);
+  const onCount = keys.filter((k) => signals[k] === true).length;
+  const missing = keys.filter((k) => signals[k] == null).length;
+  const missingText = missing ? (isEn ? ` (${missing} without data)` : ` (${missing} chưa có số liệu)`) : "";
+  const items = keys.map((key) => {
+    const on = signals[key];
     const mark = on === true ? (isEn ? "ON" : "ĐANG BẬT") : on === false ? (isEn ? "off" : "không") : (isEn ? "no data" : "thiếu số liệu");
-    return `<li class="${on === true ? "sig-on" : on === false ? "" : "sig-none"}"><span>${escapeHtml(signalName(key))}</span><span class="mono">${mark}</span></li>`;
+    return `<li class="${on === true ? "sig-on" : on === false ? "" : "sig-none"}"><span>${escapeHtml(signalName(key))}</span><span>${mark}</span></li>`;
   }).join("");
-  card.className = `light-card ${look.cls}`;
-  card.innerHTML = `
-    <div class="light-title"><span class="light-dot" aria-hidden="true"></span>${escapeHtml(isEn ? look.en : look.vi)}</div>
-    <div class="light-advice"><strong>${escapeHtml((isEn ? sug.label_en : sug.label_vi) || "--")}.</strong> ${escapeHtml((isEn ? sug.allocation_en : sug.allocation_vi) || "")}</div>
-    <div class="light-note">${escapeHtml(note)}</div>
-    ${signals ? `<ul class="light-signals">${signals}</ul>` : ""}`;
+  frame(lightOf(asset), headline, reason, `
+    ${note ? `<div class="light-note">${escapeHtml(note)}</div>` : ""}
+    <details class="light-danger" id="light-danger" ${state.dangerOpen ? "open" : ""}>
+      <summary>${isEn ? "Danger signs on now" : "Dấu hiệu nguy hiểm đang bật"}: <strong>${onCount}/${keys.length}</strong>${missingText}</summary>
+      <ul class="light-signals">${items}</ul>
+    </details>`);
+  // Stays open across data refreshes
+  $("light-danger").addEventListener("toggle", (e) => { state.dangerOpen = e.target.open; });
+}
+
+// Only when it matters: an extreme mood, where people tend to act on fear or greed
+function renderMoodCard(asset, snap) {
+  const isEn = state.lang === "en";
+  const score = asset.reversal?.score;
+  const known = !isOldSnapshot(snap) && asset.reversal?.zone !== "UNKNOWN" && typeof score === "number";
+  const card = $("mood-card");
+  card.classList.toggle("hidden", !known || Math.abs(score) < 55);
+  if (!known || Math.abs(score) < 55) return;
+  const [title, body] = score < 0
+    ? (isEn
+        ? ["Do not sell out of panic", "Price has fallen a lot and many people are scared. This is not a buy signal either: price can still go lower."]
+        : ["Đừng bán vì hoảng", "Giá đã giảm sâu và nhiều người đang sợ. Đây cũng không phải tín hiệu mua: giá vẫn có thể giảm tiếp."])
+    : (isEn
+        ? ["Do not decide in a rush", "Many people are excited. If you already have a profit-taking plan, follow it."]
+        : ["Đừng quyết định vội", "Nhiều người đang hưng phấn. Nếu đã có kế hoạch chốt lời thì làm đúng kế hoạch."]);
+  card.innerHTML = `<div class="home-title">${escapeHtml(title)}</div><div class="home-text">${escapeHtml(body)}</div>`;
+}
+
+// The AI text is shown here only when it comes from the plain-language prompt (it sets prompt_version)
+function renderAiCard(snap) {
+  const isEn = state.lang === "en";
+  const ai = snap.ai || {};
+  const ageH = (Date.now() - Date.parse(ai.analyzed_at_utc)) / 3600000;
+  const show = Boolean(ai.prompt_version && ai.headline) && ageH <= 24 && !isOldSnapshot(snap);
+  const card = $("ai-card");
+  card.classList.toggle("hidden", !show);
+  if (show) {
+    card.innerHTML = `
+      <div class="home-title">${isEn ? "AI summary" : "AI tóm tắt"}</div>
+      <div class="home-text">${escapeHtml(ai.headline)}</div>
+      <div class="light-time">${escapeHtml(clockTime(ai.analyzed_at_utc))}</div>`;
+  }
 }
 
 function renderOverview(sym, asset, snap) {
+  const isEn = state.lang === "en";
+  const spot = asset.spot || {};
+  renderLightCard(asset, snap);
+  renderBuyLine(asset, snap);
+  renderMoodCard(asset, snap);
+  renderAiCard(snap);
+  $("asset-price").textContent = fmtPrice(spot.price, sym);
+  const chgEl = $("asset-chg24");
+  chgEl.textContent = `${fmtPct(spot.change_24h_pct, 1)} ${isEn ? "in 24h" : "trong 24h"}`;
+  chgEl.className = `ov-delta ${(spot.change_24h_pct || 0) >= 0 ? "is-pos" : ""}`;
+}
+
+// Background numbers and raw flags, on the details page
+function renderReadings(asset, snap) {
   const tr = t();
   const isEn = state.lang === "en";
   const spot = asset.spot || {};
   const rev = asset.reversal || {};
   const fng = snap.fear_greed || {};
-  const status = asset.status || "UNKNOWN";
   const revScore = typeof rev.score === "number" ? rev.score : 0;
-  const trend = { GREEN: ["tốt", "good"], YELLOW: ["lẫn lộn", "mixed"], RED: ["xấu", "bad"] }[status] || ["chưa rõ", "unknown"];
-
-  renderLightCard(asset, snap);
-  $("asset-price").textContent = fmtPrice(spot.price, sym);
-  const chgEl = $("asset-chg24");
-  chgEl.textContent = fmtPct(spot.change_24h_pct, 2);
-  chgEl.className = `ov-delta mono ${(spot.change_24h_pct || 0) >= 0 ? "is-pos" : ""}`;
-
-  $("ov-subtag").textContent = `${isEn ? `Trend: ${trend[1]}` : `Xu hướng: ${trend[0]}`} · Stretch ${typeof rev.score !== "number" || rev.zone === "UNKNOWN" ? "--" : `${revScore >= 0 ? "+" : ""}${revScore}`}`;
   $("asset-deltas").innerHTML =
+    `<span>${isEn ? "Trend" : "Xu hướng"}: ${statusText(asset.status)}</span>` +
+    `<span>Stretch ${rev.zone === "UNKNOWN" || typeof rev.score !== "number" ? "--" : `${revScore >= 0 ? "+" : ""}${revScore}`}</span>` +
     `<span>7D ${fmtPct(spot.change_7d_pct)}</span>` +
     `<span>30D ${fmtPct(spot.change_30d_pct)}</span>` +
-    (fng.value != null ? `<span>F&amp;G ${fng.value}</span>` : "") +
-    (spot.ethbtc ? `<span>ETH/BTC ${spot.ethbtc}</span>` : "");
-
-  let q1Ans, q1Tone, q1Why;
-  if (isOldSnapshot(snap) || !rev.zone || rev.zone === "UNKNOWN") {
-    q1Ans = isEn ? "NO CALL — No current data" : "CHƯA RÕ — Chưa có số liệu mới";
-    q1Tone = "qa-tone-amber";
-    q1Why = isEn ? "Wait for the next update before deciding anything." : "Chờ lần cập nhật sau rồi hãy quyết định.";
-  } else if (revScore <= -55) {
-    q1Ans = isEn ? "Do not sell out of panic" : "Đừng bán vì hoảng";
-    q1Tone = "qa-tone-cold";
-    q1Why = isEn
-      ? `Price has fallen a lot and many people are panicking (Stretch ${revScore}). This is NOT a buy signal: price can still go lower.`
-      : `Giá đã giảm sâu và nhiều người đang hoảng (Stretch ${revScore}). Đây KHÔNG phải tín hiệu mua: giá vẫn có thể giảm tiếp.`;
-  } else if (revScore >= 55) {
-    q1Ans = isEn ? "Very hot — do not add" : "Đang rất nóng — Đừng mua thêm";
-    q1Tone = "qa-tone-amber";
-    q1Why = isEn
-      ? `Stretch is +${revScore}. If you already have a profit-taking plan, follow it; do not decide in a rush.`
-      : `Stretch +${revScore}. Nếu đã có kế hoạch chốt lời từ trước thì làm đúng kế hoạch, không quyết định vội.`;
-  } else if (asset.light?.level === "RED") {
-    q1Ans = isEn ? "Red is not a sell order" : "Đèn đỏ không phải lệnh bán";
-    q1Tone = "qa-tone-amber";
-    q1Why = isEn
-      ? "It says a fall is more likely than usual. If you already have a stop-loss or profit-taking plan, follow it."
-      : "Nó chỉ báo khả năng giảm cao hơn ngày thường. Nếu đã có kế hoạch cắt lỗ hoặc chốt lời thì làm đúng kế hoạch.";
-  } else {
-    q1Ans = isEn ? "No reason to rush" : "Không có lý do để vội";
-    q1Tone = "qa-tone-neutral";
-    q1Why = isEn
-      ? `Stretch (${revScore}) is not at an extreme.`
-      : `Stretch (${revScore}) chưa tới mức cực đoan.`;
-  }
-
-  const qaCards = [
-    {
-      q: isEn ? `Should I panic-sell ${sym}?` : `Có nên bán ${sym} vì hoảng không?`,
-      a: q1Ans,
-      tone: q1Tone,
-      why: q1Why,
-      orb: "orb-cobalt",
-      icon: '<path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/>',
-    },
-  ];
-
-  $("ov-decision-rows").innerHTML = qaCards.map((c) => `
-    <article class="qa-pearl-card">
-      <div class="qa-card-head">
-        <div class="qa-orb-sm ${c.orb}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${c.icon}</svg></div>
-        <div class="qa-q">${escapeHtml(c.q)}</div>
-      </div>
-      <div class="qa-a ${c.tone}">${escapeHtml(c.a)}</div>
-      <div class="qa-why">${escapeHtml(c.why)}</div>
-    </article>`).join("");
+    (fng.value != null ? `<span>Fear &amp; Greed ${escapeHtml(fng.value)}</span>` : "") +
+    (spot.ethbtc ? `<span>ETH/BTC ${escapeHtml(spot.ethbtc)}</span>` : "");
 
   // Signals & Flags Preview
   const fArr = Array.isArray(asset.flags) ? asset.flags : [];
@@ -568,12 +610,7 @@ function renderOverview(sym, asset, snap) {
   $("reversal-list").innerHTML = rArr.length ? rArr.map((r) => `<li>${escapeHtml(r)}</li>`).join("") : `<li class="muted">${tr.noRev}</li>`;
 }
 
-function statusToOrbClasses(st) {
-  if (st === "RED") return { orb: "orb-st-red", dot: "dot-red", pill: "red" };
-  if (st === "YELLOW") return { orb: "orb-st-yellow", dot: "dot-yellow", pill: "yellow" };
-  if (st === "GREEN") return { orb: "orb-st-green", dot: "dot-green", pill: "green" };
-  return { orb: "orb-st-blue", dot: "dot-blue", pill: "" };
-}
+const statusText = (st) => ({ GREEN: ["tốt", "good"], YELLOW: ["lẫn lộn", "mixed"], RED: ["xấu", "bad"] }[st] || ["chưa rõ", "unknown"])[state.lang === "en" ? 1 : 0];
 
 function renderPillarsView(sym, asset, snap) {
   const tr = t();
@@ -595,10 +632,7 @@ function renderPillarsView(sym, asset, snap) {
 
   $("pillars-heading").textContent = tr.pillarsHeading(sym);
   $("pillars-sub").textContent = tr.pillarsSub;
-
-  const coreStatuses = PILLAR_KEYS.map((k) => (k === "spot_flow" ? (pillars.spot_flow || pillars.sentiment) : pillars[k]));
-  const redCount = coreStatuses.filter((x) => x === "RED").length;
-  $("pillars-red-count").textContent = redCount > 0 ? `${redCount}${isEn ? "R" : "Đ"}` : "OK";
+  renderReadings(asset, snap);
 
   const spotSt = pillars.spot_flow || pillars.sentiment || "UNKNOWN";
   const rel1d = asset.rel_qqq_1d_pct ?? macro.btc_qqq_rel_1d_pct;
@@ -762,12 +796,10 @@ function renderPillarsView(sym, asset, snap) {
   ];
 
   $("pillar-orb-grid").innerHTML = orbs.map((o) => {
-    const cls = statusToOrbClasses(o.st);
     const active = o.key === state.activeOrb;
-    const dotHtml = o.key === "glossary" ? "" : `<span class="orb-status-dot ${cls.dot}"></span>`;
     return `
       <button type="button" class="orb-cell ${active ? "active" : ""}" data-orb="${o.key}">
-        <span class="glass-orb ${cls.orb}">${dotHtml}<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${o.icon}</svg></span>
+        <span class="glass-orb orb-st-blue"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${o.icon}</svg></span>
         <span class="orb-lbl">${escapeHtml(o.label)}</span>
       </button>`;
   }).join("");
@@ -780,11 +812,9 @@ function renderPillarsView(sym, asset, snap) {
   });
 
   const sel = orbs.find((o) => o.key === state.activeOrb) || orbs[0];
-  const selCls = statusToOrbClasses(sel.st);
   $("sheet-title").textContent = sel.title;
   const badge = $("sheet-badge");
-  badge.textContent = sel.st === "BLUE" ? "INFO" : sel.st;
-  badge.className = `sheet-pill-btn ${selCls.pill}`;
+  badge.textContent = sel.st === "BLUE" ? (isEn ? "info" : "thông tin") : statusText(sel.st);
 
   const orbTones = ["orb-indigo", "orb-cobalt", "orb-periwinkle"];
   $("sheet-rows").innerHTML = sel.rows.map((r, i) => `
@@ -816,7 +846,7 @@ function loadBuys() {
 }
 
 // How much may be bought now, given what the user already logged as bought
-function renderBuyGuard(sym, asset, snap) {
+function allowanceNow(asset, snap) {
   const isEn = state.lang === "en";
   const sug = asset.spot_suggestion || {};
   const cap = Math.max(100, Number(state.capital) || 5000);
@@ -835,7 +865,22 @@ function renderBuyGuard(sym, asset, snap) {
     gap: isEn ? `Bought recently. Next buy from ${day(a.nextAt)}` : `Vừa mua gần đây. Lần tiếp theo từ ${day(a.nextAt)}`,
     cap: isEn ? `30-day cap reached. Opens again ${day(a.nextAt)}` : `Đã chạm trần 30 ngày. Mở lại từ ${day(a.nextAt)}`,
   }[a.reason] || (isEn ? "Optional, not a recommendation to buy" : "Mức tối đa, không phải lời khuyên nên mua");
+  return { a, why, cap, buys };
+}
+
+function renderBuyLine(asset, snap) {
+  const isEn = state.lang === "en";
+  const { a, why } = allowanceNow(asset, snap);
+  $("buy-line").innerHTML = `
+    <div class="home-row"><span class="home-title">${isEn ? "Most you may buy today" : "Hôm nay được mua tối đa"}</span><strong class="home-amount">${fmtUsd(a.usd)}</strong></div>
+    <div class="home-text">${escapeHtml(why)}</div>`;
+}
+
+function renderBuyGuard(sym, asset, snap) {
+  const isEn = state.lang === "en";
+  const { a, why, cap, buys } = allowanceNow(asset, snap);
   const pct = (x) => Math.round(x * 100);
+  renderBuyLine(asset, snap);
 
   const box = $("dca-sizer-container");
   box.innerHTML = `
@@ -905,25 +950,25 @@ function renderScoreView(sym, asset, snap) {
   const isEn = state.lang === "en";
   const light = asset.light || {};
   const rec = light.record;
-  $("score-heading").textContent = isEn ? `Scorecard · ${sym}` : `Chấm điểm · ${sym}`;
+  $("score-heading").textContent = isEn ? `Scorecard · ${sym}` : `Sổ điểm · ${sym}`;
   $("score-sub").textContent = isEn ? "Every warning is scored after 14 days" : "Mỗi cảnh báo được chấm sau 14 ngày";
   $("score-sheet-title").textContent = isEn ? "Logged warnings" : "Các lần đã ghi";
   if (!rec) {
-    $("score-kpis").innerHTML = "";
+    $("score-summary").innerHTML = "";
+    $("score-how").classList.add("hidden");
     $("score-rows").innerHTML = `<div class="sheet-note-card">${isEn ? "Waiting for data from the new version." : "Chờ dữ liệu từ bản mới."}</div>`;
-    $("score-note").textContent = "";
     return;
   }
-  $("score-kpis").innerHTML = [
-    [`${rec.history_hits}/${rec.history_alerts}`, isEn ? "Red right, history" : "Đèn đỏ đúng, lịch sử"],
-    [`${rec.live_hits}/${rec.live_alerts}`, isEn ? "Red right, live" : "Đèn đỏ đúng, chạy thật"],
-    [`${rec.estimate_pct}%`, isEn ? "Current estimate" : "Ước tính hiện nay"],
-    [`${rec.base_pct}%`, isEn ? "Ordinary day" : "Ngày thường"],
-  ].map(([val, lbl]) => `
-    <div class="kpi-orb-cell">
-      <div class="kpi-circle">${escapeHtml(val)}</div>
-      <span class="kpi-circle-lbl">${escapeHtml(lbl)}</span>
-    </div>`).join("");
+  $("score-how").classList.remove("hidden");
+  const live = rec.live_alerts
+    ? (isEn ? `Since going live: right ${rec.live_hits} of ${rec.live_alerts}.` : `Từ khi chạy thật: đúng ${rec.live_hits} trên ${rec.live_alerts} lần.`)
+    : (isEn ? "Since going live: none scored yet." : "Từ khi chạy thật: chưa có lần nào được chấm.");
+  $("score-summary").innerHTML = `
+    <div class="score-big">${isEn ? `Red was right ${rec.history_hits} times out of ${rec.history_alerts}` : `Đèn đỏ đúng ${rec.history_hits} trên ${rec.history_alerts} lần`}</div>
+    <div class="score-text">${isEn
+      ? `Right means price fell 10% or more within 14 days (2019–2026 data). On an ordinary day that happens about ${rec.base_pct}% of the time.`
+      : `Đúng nghĩa là giá giảm từ 10% trong 14 ngày (dữ liệu 2019–2026). Ngày thường, chuyện đó xảy ra khoảng ${rec.base_pct}%.`}</div>
+    <div class="score-text">${live}${rec.trusted ? "" : ` ${isEn ? "Red is now lowered to yellow." : "Đèn đỏ đang bị hạ xuống vàng."}`}</div>`;
 
   const rows = (snap.alert_log || []).filter((e) => e.symbol === sym).reverse();
   $("score-rows").innerHTML = rows.length
@@ -953,9 +998,22 @@ function renderScoreView(sym, asset, snap) {
 
   const [yh, yn] = light.live?.YELLOW || [0, 0];
   const [gh, gn] = light.live?.GREY || [0, 0];
-  $("score-note").textContent = isEn
-    ? `Right = price fell 10% or more at some point within 14 days. ${rec.trusted ? "Red is in use." : "Red is demoted: it is no longer clearly better than an ordinary day (at least 1.3 times)."} For comparison, big falls after yellow ${yh}/${yn}, after grey ${gh}/${gn}. The red rule was chosen on 2019–2026 data, so history counts half. Red misses most big falls and lights only a few times a year, so learning is slow.`
-    : `Đúng = giá có lúc giảm từ 10% trong 14 ngày. ${rec.trusted ? "Đèn đỏ đang được dùng." : "Đèn đỏ đang bị hạ xuống vàng vì không còn đúng hơn ngày thường đủ rõ (ít nhất 1,3 lần)."} Để so sánh, số lần giảm mạnh sau đèn vàng ${yh}/${yn}, sau đèn xám ${gh}/${gn}. Quy tắc đèn đỏ được chọn khi đã xem dữ liệu 2019–2026 nên phần lịch sử chỉ tính một nửa. Đèn đỏ bỏ sót phần lớn đợt giảm mạnh và mỗi năm chỉ sáng vài lần, nên app học chậm.`;
+  $("score-note").innerHTML = (isEn
+    ? [
+        "Each light is logged at most once every 14 days and scored 14 days later.",
+        "The red rule was chosen after seeing 2019–2026 data, so that history counts half.",
+        `Current estimate for red: ${rec.estimate_pct}%. If it drops below 1.3 times an ordinary day, red is lowered to yellow.`,
+        `For comparison, big falls after yellow: ${yh}/${yn}, after grey: ${gh}/${gn}.`,
+        "Red misses most big falls and lights only a few times a year, so results come slowly.",
+      ]
+    : [
+        "Mỗi màu đèn được ghi tối đa 14 ngày một lần, rồi 14 ngày sau mới chấm.",
+        "Quy tắc đèn đỏ được chọn khi đã xem dữ liệu 2019–2026, nên phần lịch sử chỉ tính một nửa.",
+        `Ước tính hiện nay của đèn đỏ: ${rec.estimate_pct}%. Nếu thấp hơn 1,3 lần ngày thường, đèn đỏ bị hạ xuống vàng.`,
+        `Để so sánh, số lần giảm mạnh sau đèn vàng: ${yh}/${yn}, sau đèn xám: ${gh}/${gn}.`,
+        "Đèn đỏ bỏ sót phần lớn đợt giảm mạnh và mỗi năm chỉ sáng vài lần, nên kết quả đến chậm.",
+      ]
+  ).map((x) => `<li>${escapeHtml(x)}</li>`).join("");
 }
 
 function renderHistoryView() {
@@ -970,20 +1028,18 @@ function renderHistoryView() {
         const a = getAssetData(s, sym);
         const sp = a?.spot || {};
         const look = lightOf(a);
-        const revScore = a?.reversal?.score;
-        const us10y = s.macro?.us10y?.value;
-        const stretchPct = typeof revScore === "number" ? Math.min(100, Math.abs(revScore)) : 0;
+        const signs = a?.light?.signals || {};
+        const on = Object.keys(signs).filter((k) => signs[k]).map(signalName);
+        const what = on.length ? on.join(", ") : a?.light ? (state.lang === "en" ? "No danger sign" : "Không có dấu hiệu nguy hiểm") : (state.lang === "en" ? "Older version, no light" : "Bản cũ, chưa có đèn");
         return `
           <div class="glass-card-row">
             <div class="halo-orb ${look.halo}">${state.lang === "en" ? look.shortEn : look.shortVi}</div>
             <div class="g-row-mid">
-              <div class="g-row-title">${escapeHtml((s.timestamp_vn || s.id || "--").replace(" GMT+7", ""))} · ${fmtPrice(sp.price, sym)}</div>
-              <div class="g-row-sub">Stretch ${revScore != null ? `${revScore >= 0 ? "+" : ""}${revScore}` : "--"} · RSI ${sp.rsi14d ?? "--"} · CB ${fmtPct(sp.coinbase_premium_24h_pct, 2)}</div>
-              <div class="g-mini-bar"><div class="g-mini-fill" style="width:${stretchPct}%;background:${look.bar}"></div></div>
+              <div class="g-row-title">${escapeHtml(clockTime(s.timestamp_utc))} · ${fmtPrice(sp.price, sym)}</div>
+              <div class="g-row-sub">${escapeHtml(what)}</div>
             </div>
             <div class="g-row-right">
               <div class="${clsSign(sp.change_24h_pct)}">${fmtPct(sp.change_24h_pct)}</div>
-              <div style="font-size:0.75rem;color:#9ab0d6">${us10y != null ? `10Y ${us10y}%` : "--"}</div>
             </div>
           </div>`;
       }).join("")
@@ -1202,14 +1258,14 @@ function wireControls() {
     });
   });
 
-  document.querySelectorAll(".nav-tab").forEach((btn) => {
+  document.querySelectorAll("button[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => setActiveView(btn.dataset.view));
   });
 
   $("btn-toggle-signals").addEventListener("click", () => {
     state.signalsExpanded = !state.signalsExpanded;
     const asset = getAssetData(state.snapshot, state.asset);
-    if (asset) renderOverview(state.asset, asset, state.snapshot);
+    if (asset) renderReadings(asset, state.snapshot);
   });
 }
 

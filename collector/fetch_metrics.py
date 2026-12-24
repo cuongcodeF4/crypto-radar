@@ -1385,10 +1385,10 @@ def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str
     # 3. Thin / Weak Spot Rally Warning (Price up, but Spot/US/ETF bid is negative or thin!)
     price_rallying = chg_7d >= 3.0 or chg_24h >= 2.5
     weak = [
-        (cb_24h is not None and cb_24h <= cb["sell"], "Coinbase Premium âm hơn bình thường", "the Coinbase Premium is below normal"),
-        (cvd_7d is not None and cvd_7d < -50e6, "lệnh bán chủ động 7 ngày nhiều hơn lệnh mua", "7-day market sells exceed buys"),
-        (etf_5d is not None and etf_5d < 0, "ETF rút ròng 5 ngày qua", "ETFs had net outflows over 5 days"),
-        (vol_ratio is not None and vol_ratio < 0.85, "khối lượng mua bán thấp", "trading volume is low"),
+        (cb_24h is not None and cb_24h <= cb["sell"], "giá ở Mỹ đang thấp hơn mức thường thấy", "the US price is lower than usual"),
+        (cvd_7d is not None and cvd_7d < -50e6, "trong 7 ngày qua bên bán mạnh hơn bên mua", "sellers were stronger than buyers over 7 days"),
+        (etf_5d is not None and etf_5d < 0, "tiền đang rút khỏi ETF trong 5 ngày qua", "money left the ETFs over 5 days"),
+        (vol_ratio is not None and vol_ratio < 0.85, "ít người mua bán", "trading volume is low"),
     ]
     weak_vi = [vi for hit, vi, _ in weak if hit]
     weak_en = [en for hit, _, en in weak if hit]
