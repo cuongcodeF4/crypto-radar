@@ -82,6 +82,32 @@ Thực hiện phiên đánh giá sai số dự đoán & tự học cho BTC & ETH
 6. Trả về tóm tắt 3 dòng tiếng Việt: số dự đoán vừa chấm, MAE / tỷ lệ đúng hướng hiện tại của BTC & ETH, phiên bản model_version mới và bài học postmortem (nếu có).
 ```
 
+#### Ví dụ bản ghi postmortem ghi vào `state/learning_log.json` (`postmortems[]`)
+
+*(Trích từ phiên chạy thực tế lúc `2026-12-24 18:17 GMT+7`)*
+
+```json
+{
+  "timestamp_utc": "2026-12-24T11:17:06Z",
+  "timestamp_vn": "2026-12-24 18:17",
+  "symbol": "BTC/ETH",
+  "horizon": "12h/1w",
+  "title": "ETH 1w +11.0% & BTC/ETH 12h +2.7%/+3.0% ngược dự báo nhờ Anthropic lượng tử & ép Short lễ",
+  "missed_catalyst": "Trong 10 lệnh đáo hạn chấm lúc 24/12 11:17 UTC (chốt BTC $48,231.17 / ETH $1,563.93, nâng v3.472 -> v3.482), 3 lệnh lệch vượt ngưỡng: ETH 1w (tạo 17/12 07:51 UTC dưới v3.362, đáo hạn 24/12 07:51 UTC) dự báo DOWN -3.63% ($1,408.94 -> $1,357.77, biên $1,234.27–$1,481.27) nhưng bật +11.0% (lệch -14.63%, thủng biên trên); BTC 12h (tạo 23/12 21:49 UTC dưới v3.464, đáo hạn 24/12 09:49 UTC) dự báo FLAT +0.19% ($46,950.88 -> $47,040.73, biên $45,249.91–$48,831.54) nhưng tăng +2.73% (lệch -2.54%, lọt biên); ETH 12h (v3.464) dự báo FLAT -0.34% ($1,518.13 -> $1,512.94, biên $1,456.07–$1,569.81) nhưng tăng +3.02% (lệch -3.36%, lọt biên). Đáng chú ý, cặp 1m đầu tiên (tạo 24/11 07:06 UTC ở v3.0) đều đúng hướng giảm: BTC 1m -20.32% vs -4.98% (ngoài biên dưới $48,763.03), ETH 1m -8.03% vs -8.17% (sát mục tiêu $1,561.62, lọt biên); ngoài ra ETH 3d (+2.67% vs +2.95%) và BTC 1d (+1.89% vs -0.06% FLAT) đúng hướng, còn BTC 1w (+6.49% vs -5.38%, vượt biên trên $47,927.64), BTC 3d (+4.87% vs -0.20%) và ETH 1d (+2.45% vs -0.71%) dưới ngưỡng miss. Ba cụm xúc tác giai đoạn 17/12–24/12: (1) Đà hồi riêng ETH nhờ tin hậu lượng tử Anthropic (22/12) xoa dịu FUD, BitMine đạt mốc 5% cung (~6.11M+ ETH) và lập liên minh hậu lượng tử cùng Coinbase/Kraken/BNY (22/12), tiến triển testnet Hoodi nâng cấp Glamsterdam (TVL $32.64B, +6.88% 7D) cùng chứng khoán Mỹ risk-on hậu gia hạn đình chiến Mỹ–Trung 6 tháng (tới 10/07/2027; QQQ +1.21% 1D / +6.0% 5D, SPX +0.82% 1D / +5.8% 5D, VIX 15.61); (2) Farside ghi nhận phiên 23/12 Spot BTC ETF đảo dương +$19.8M (chấm dứt chuỗi rút ròng, IBIT +$58.7M, BTC Mini +$5.2M, FBTC +$5.1M vs GBTC -$39.2M; 5D -$350.9M, 20D -$3.25B), trong khi Spot ETH ETF rút -$13.7M (ETHA -$13.7M, chuỗi -2 phiên; 5D vẫn +$72.6M, 20D -$496.2M); (3) Thanh khoản lễ Giáng sinh mỏng (Spot Vol Ratio 0.55x BTC / 0.68x ETH, Spot CVD 24h -$33.39M BTC / -$16.08M ETH, CB Prem 24h -0.1234% / -0.1302%) khuếch đại short squeeze trên CoinGlass (~$300M–$611M thanh lý 24h, ~64%–69% phe Short quanh nhịp vượt $48K; ETH gần $70M Short) khi thị trường định vị trước đáo hạn quyền chọn Deribit 25/12 (~$10.6B tổng, ~44% OI; BTC ~$9.26B / ~195K hợp đồng, ETH ~$1.26B, max pain BTC ~$60K–$61K) bất chấp US10Y neo 5.028% và DXY 106.34.",
+  "lesson": "Cả 3 lệnh lệch đều bị kéo về DOWN/FLAT vì 5–7/8 trụ đầu vào âm sâu (trend_cycle -0.9236 đến -1.0, spot_flow -0.7065 đến -0.8052, etf_liquidity -0.0737 đến -0.3547, derivatives -0.084 đến -0.335, macro_risk -0.213 đến -0.5952), cộng thêm trọng số âm trước chấm (trend_cycle BTC 12h -0.0082, equities_rel ETH 1w -0.0026 và ETH 12h -0.0067) gây đảo dấu và thiếu biến phản ánh tin hậu lượng tử Anthropic, liên minh BitMine hay short squeeze dịp lễ trước đáo hạn Deribit 25/12. Đợt tự học v3.472 -> v3.482 vừa nâng bias (ETH 1w 0.0885 -> 0.1108, BTC 12h 0.0558 -> 0.0742, ETH 12h 0.0398 -> 0.0648), nới vol_mult ETH 1w (0.955 -> 0.985; BTC/ETH 12h hạ nhẹ về 1.045), tăng mean_reversion (+0.0217 đến +0.0233) & equities_rel 12h (+0.0117/+0.0172), đồng thời cắt trend_cycle (-0.0275 đến -0.0344), spot_flow (-0.0213 đến -0.0286) và macro_risk (-0.0052 đến -0.0198). Tuy nhiên việc cắt trend_cycle lại đẩy BTC 12h (-0.0357) và ETH 12h (-0.025) trượt sâu vào vùng âm (toàn mô hình còn 12 trọng số âm, sâu nhất ETH 3d equities_rel -0.0829 và ETH 1d equities_rel -0.0495) trong khi vol_mult ETH 1w vẫn dưới 1.0; cần đặt sàn trọng số >= 0 trong apply_online_update, nâng sàn vol_mult ETH 1w >= 1.0 và bổ sung cờ thanh khoản lễ mỏng / short-squeeze trước kỳ đáo hạn quyền chọn lớn."
+}
+```
+
+#### Ví dụ tóm tắt 3 dòng trả về ở cuối phiên (bước 6)
+
+*(Mẫu minh họa theo đúng định dạng bước 6 từ `eval_report.json` và `learning_log.json`; không phải log raw)*
+
+```text
+1. Vừa chấm: 10 dự đoán đáo hạn (3 miss vượt ngưỡng: ETH 1w -14.63%, BTC 12h -2.54%, ETH 12h -3.36%); đang chờ 29 BTC / 29 ETH.
+2. Độ chính xác tích lũy (205 lệnh/tài sản): BTC MAE 4.87% | đúng hướng 47.3% | lọt biên 62.4%; ETH MAE 4.56% | đúng hướng 43.4% | lọt biên 64.4%.
+3. Mô hình & Postmortem: nâng lên v3.482; đã thêm bài học về cú bật nhờ tin hậu lượng tử Anthropic, liên minh BitMine và short squeeze thanh khoản lễ mỏng trước đáo hạn Deribit 25/12 (đã đẩy `--learning-only`).
+```
+
 ### `Crypto Radar Weekly Model Audit` (`crypto-radar-weekly-audit`)
 
 - **Schedule:** `CRON_TZ=Asia/Ho_Chi_Minh 30 8 * * 1`
@@ -98,3 +124,17 @@ Thực hiện báo cáo kiểm toán dự đoán tuần (Weekly Report) cho BTC 
 7. Đẩy lên Firestore để hiển thị trên tab Báo cáo tuần: <PYTHON_312_EXE> <REPO_DIR>/collector/push_firebase.py --learning-only
 8. Trả về tóm tắt tiếng Việt ngắn gọn gồm bảng sai số tuần qua, thông tin bị sót và bài học đã cập nhật.
 ```
+
+#### Ví dụ kết quả trả về cuối phiên (bước 8)
+
+*(Tổng hợp từ bản kiểm toán thực tế `2026-W51` lúc `2026-12-21 08:33 GMT+7` trong `weekly_reports.json` & `learning_log.json`; phần tóm tắt là mẫu minh họa theo định dạng bước 8)*
+
+**Bảng sai số tuần `2026-W51` (`14/12 – 20/12/2026`, 110 lệnh đã chấm)**
+
+| Tài sản | Số lệnh | MAE % | Lệch TB (USD) | Đúng hướng % | Lọt biên % | Miss mạnh |
+|---|---:|---:|---:|---:|---:|---:|
+| **BTC** | 55 | 3.58% | $1,648.90 | 43.6% | 74.5% | 22 |
+| **ETH** | 55 | 5.47% | $77.42 | 30.9% | 56.4% | 25 |
+
+- **Thông tin bị sót (`missed_catalyst`, tóm tắt):** 2 pha ngược chiều lớn — (1) xả sâu đầu–giữa tuần do FOMC diều hâu, Core PPI Mỹ nóng (+0.4% m/m), ETF BTC rút chuỗi 6 phiên (-$1.15B) và sự cố riêng ETH (Etherscan, thanh lý cá voi Aave, hàng đợi rút staking); (2) đảo chiều chữ V cuối tuần nhờ tuyên bố nhân viên SEC về DeFi, Coinbase ra mắt token BlackRock iShares trên mạng Base, chứng khoán Mỹ bùng nổ và BOJ tăng lãi suất theo kiểu sell-the-fact.
+- **Bài học & đề xuất cập nhật (`learning_log.json`):** Đặt sàn trọng số `>= 0.0` (chặn 13 trọng số âm xuất hiện trên 5 khung), gỡ khóa kẹp Spot CVD/taker dương khi CB Prem 24h `<= -0.08%`, ưu tiên xung Spot ETF `1D–3D` thay vì `20D` trễ, thêm cờ short-squeeze và nâng sàn `vol_mult` ETH `1w >= 1.0`.
