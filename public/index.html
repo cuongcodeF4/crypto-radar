@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=16" />
+  <link rel="stylesheet" href="/styles.css?v=17" />
 </head>
 <body>
   <div class="app-frame" id="app-frame">
@@ -93,33 +93,45 @@
         </button>
       </header>
 
-      <!-- VIEW 1: TỔNG QUAN -->
+      <!-- VIEW 1: HÔM NAY -->
       <section id="view-overview" class="view-screen view-overview">
         <div class="ov-hero-stat">
           <div class="ov-price-row">
             <h1 class="ov-price" id="asset-price">--</h1>
-            <span class="ov-delta mono" id="asset-chg24">--</span>
-          </div>
-          <div class="ov-subtag" id="ov-subtag">--</div>
-          <div class="ov-mini-deltas" id="asset-deltas">--</div>
-        </div>
-
-        <div class="ov-stage">
-          <img class="ov-dome-img" id="ov-hero-img" src="/assets/hero-btc-dome.jpg" alt="BTC Radar 3D Dome" width="314" height="314" />
-          <div class="dotted-chevron" aria-hidden="true">
-            <span class="dc-dot"></span><span class="dc-dot dc-off"></span><span class="dc-dot dc-off"></span><span class="dc-dot dc-off"></span>
-            <span class="dc-dot"></span><span class="dc-dot"></span><span class="dc-dot dc-off"></span><span class="dc-dot dc-off"></span>
-            <span class="dc-dot"></span><span class="dc-dot"></span><span class="dc-dot"></span><span class="dc-dot dc-off"></span>
-            <span class="dc-dot"></span><span class="dc-dot"></span><span class="dc-dot dc-off"></span><span class="dc-dot dc-off"></span>
-            <span class="dc-dot"></span><span class="dc-dot dc-off"></span><span class="dc-dot dc-off"></span><span class="dc-dot dc-off"></span>
+            <span class="ov-delta" id="asset-chg24">--</span>
           </div>
         </div>
-
-        <!-- Lower Iridescent Pearl-Lavender Surface -->
         <div class="ov-lower">
           <div id="light-card" class="light-card"></div>
-          <div class="pearl-rows" id="ov-decision-rows"></div>
+          <button type="button" class="home-card" id="buy-line" data-view="buy"></button>
+          <div class="home-card hidden" id="mood-card"></div>
+          <div class="home-card hidden" id="ai-card"></div>
+          <button type="button" class="pearl-toggle-btn" id="btn-detail-open" data-view="pillars"><span id="lbl-detail-open">Xem số liệu chi tiết</span></button>
+        </div>
+      </section>
 
+      <!-- SỐ LIỆU CHI TIẾT, mở từ trang Hôm nay -->
+      <section id="view-pillars" class="view-screen view-pillars hidden">
+        <div class="screen-top-row">
+          <div>
+            <h2 class="screen-heading" id="pillars-heading">Số liệu chi tiết</h2>
+            <p class="screen-sub" id="pillars-sub">--</p>
+          </div>
+          <button type="button" class="detail-back" id="btn-detail-back" data-view="overview">← <span id="lbl-detail-back">Quay lại</span></button>
+        </div>
+        <div class="ov-mini-deltas detail-deltas" id="asset-deltas">--</div>
+
+        <div class="orb-grid" id="pillar-orb-grid"></div>
+
+        <!-- Floating Inset Iridescent Pearl-Lavender Bottom Sheet -->
+        <div class="floating-pearl-sheet" id="pillar-detail-sheet">
+          <div class="sheet-head">
+            <span class="sheet-head-title" id="sheet-title">--</span>
+            <span class="sheet-pill-btn" id="sheet-badge">--</span>
+          </div>
+          <div class="sheet-rows" id="sheet-rows"></div>
+          <div class="sheet-extra" id="sheet-extra"></div>
+          <div class="detail-signals">
           <div class="ov-signals-wrap">
             <div class="ov-signals-head">
               <div class="ov-signal-chips" id="signals-preview"></div>
@@ -138,34 +150,7 @@
               </div>
             </div>
           </div>
-        </div>
-      </section>
-
-      <!-- VIEW 2: 7 TRỤ & PHÂN TÍCH -->
-      <section id="view-pillars" class="view-screen view-pillars hidden">
-        <div class="screen-top-row">
-          <div>
-            <h2 class="screen-heading" id="pillars-heading">7 Trụ Radar · BTC</h2>
-            <p class="screen-sub" id="pillars-sub">Chạm từng quả cầu để xem chỉ số &amp; hào quang cảnh báo</p>
           </div>
-          <div class="glow-badge-orb" id="pillars-glow-orb" title="Trạng thái 7 trụ">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>
-            </svg>
-            <span class="glow-count" id="pillars-red-count">0Đ</span>
-          </div>
-        </div>
-
-        <div class="orb-grid" id="pillar-orb-grid"></div>
-
-        <!-- Floating Inset Iridescent Pearl-Lavender Bottom Sheet -->
-        <div class="floating-pearl-sheet" id="pillar-detail-sheet">
-          <div class="sheet-head">
-            <span class="sheet-head-title" id="sheet-title">--</span>
-            <span class="sheet-pill-btn" id="sheet-badge">--</span>
-          </div>
-          <div class="sheet-rows" id="sheet-rows"></div>
-          <div class="sheet-extra" id="sheet-extra"></div>
         </div>
       </section>
 
@@ -184,13 +169,16 @@
             <p class="screen-sub" id="score-sub">--</p>
           </div>
         </div>
-        <div class="kpi-orb-row" id="score-kpis"></div>
+        <div class="score-summary" id="score-summary"></div>
         <div class="floating-pearl-sheet">
           <div class="sheet-head">
             <span class="sheet-head-title" id="score-sheet-title">Các lần đã ghi</span>
           </div>
           <div class="sheet-rows" id="score-rows"></div>
-          <p class="score-note" id="score-note"></p>
+          <details class="score-how" id="score-how">
+            <summary id="score-how-title">Cách chấm điểm</summary>
+            <ul class="score-note" id="score-note"></ul>
+          </details>
         </div>
       </section>
 
@@ -210,11 +198,7 @@
         <div class="bottom-nav" id="bottom-nav">
           <button type="button" class="nav-tab active" data-view="overview" id="nav-overview">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/></svg>
-            <span id="lbl-nav-overview">Tổng quan</span>
-          </button>
-          <button type="button" class="nav-tab" data-view="pillars" id="nav-pillars">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><circle cx="7" cy="7" r="2.4"/><circle cx="17" cy="7" r="2.4"/><circle cx="7" cy="17" r="2.4"/><circle cx="17" cy="17" r="2.4"/></svg>
-            <span id="lbl-nav-pillars">7 Trụ</span>
+            <span id="lbl-nav-overview">Hôm nay</span>
           </button>
           <button type="button" class="nav-tab" data-view="buy" id="nav-buy">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8"/></svg>
@@ -268,7 +252,7 @@
   </div>
 
   <script src="/firebase-config.js"></script>
-  <script type="module" src="/app.js?v=16"></script>
+  <script type="module" src="/app.js?v=17"></script>
   <script>
     (function () {
       var retryBtn = document.getElementById("btn-boot-retry");
