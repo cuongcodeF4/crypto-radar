@@ -3,6 +3,8 @@ import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signO
 import { collection, doc, getDoc, getFirestore, initializeFirestore, limit, onSnapshot, orderBy, persistentLocalCache, persistentMultipleTabManager, query, setDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { getMessaging, getToken, isSupported, onMessage } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-messaging.js";
 
+import { BUY_LIMITS, buyAllowance } from "./buy-guard.js";
+
 const $ = (id) => document.getElementById(id);
 
 const HORIZON_ORDER = ["12h", "1d", "3d", "1w", "1m", "1q"];
@@ -95,7 +97,7 @@ const I18N = {
     login: "Sign in",
     loginGoogle: "Sign in with Google",
     logout: "Sign out",
-    authDesc: "Track 7 quantitative pillars, smart Spot capital plans, 6-horizon price cones, and weekly AI accuracy for BTC & ETH.",
+    authDesc: "Track 7 quantitative pillars, buy limits, 6-horizon price cones, and weekly AI accuracy for BTC & ETH.",
     authHint: "Access is restricted to the owner Gmail configured in Firestore Rules.",
     menuLang: "Language",
     menuTour: "Quick Tour",
@@ -181,16 +183,16 @@ const GLOSSARY = {
     titleEn: "Stretch / Reversal (-100 to +100)",
     defVi: "Đo độ lệch tâm lý & định giá ngắn hạn. Âm sâu (≤ -55) là quá bán hoảng loạn (Capitulation); dương cao (≥ +55) là FOMO hưng phấn (Euphoria).",
     defEn: "Measures short-term sentiment and valuation stretch. Deep negative (≤ -55) marks panic Capitulation; high positive (≥ +55) warns of Euphoria.",
-    nowVi: (_s, a) => `Hiện tại ${a.reversal?.score ?? "--"} (${a.reversal?.zone || "UNKNOWN"}): ${(a.reversal?.score || 0) <= -55 ? "đang sợ hãi cực độ — bán tháo lúc này dễ dính đúng vùng đáy." : (a.reversal?.score || 0) >= 55 ? "đang hưng phấn nóng — ưu tiên chốt lời dần." : "đang ở vùng cân bằng."}`,
-    nowEn: (_s, a) => `Currently ${a.reversal?.score ?? "--"} (${a.reversal?.zone || "UNKNOWN"}): ${(a.reversal?.score || 0) <= -55 ? "extreme fear — selling here risks capitulating at lows." : (a.reversal?.score || 0) >= 55 ? "overheated zone — favor scaling out." : "balanced territory."}`,
+    nowVi: (_s, a) => `Hiện tại ${a.reversal?.score ?? "--"} (${a.reversal?.zone || "UNKNOWN"}): ${(a.reversal?.score || 0) <= -55 ? "nhiều người đang hoảng — đừng bán vì hoảng, nhưng đây cũng không phải tín hiệu mua." : (a.reversal?.score || 0) >= 55 ? "đang rất nóng — đừng mua đuổi." : "đang ở vùng cân bằng."}`,
+    nowEn: (_s, a) => `Currently ${a.reversal?.score ?? "--"} (${a.reversal?.zone || "UNKNOWN"}): ${(a.reversal?.score || 0) <= -55 ? "extreme fear — do not panic-sell, but this is not a buy signal either." : (a.reversal?.score || 0) >= 55 ? "very hot — do not chase." : "balanced territory."}`,
   },
   mvrv: {
     titleVi: "MVRV Ratio (Giá thị trường / Giá vốn mạng)",
     titleEn: "MVRV Ratio (Market Value / Realized Value)",
     defVi: "So sánh giá hiện tại với giá vốn trung bình toàn mạng lưới. Dưới 1.0–1.2 là vùng giá trị rẻ; trên 2.8–3.2 thường là vùng quá nóng chu kỳ.",
     defEn: "Compares market price against average on-chain cost basis. Below 1.0–1.2 signals deep value; above 2.8–3.2 signals cycle euphoria.",
-    nowVi: (_s, a) => `MVRV hiện ở ${a.onchain?.mvrv ?? "--"}: ${(a.onchain?.mvrv ?? 2) <= 1.2 ? "sát hoặc dưới giá vốn trung bình — vùng định giá hấp dẫn dài hạn." : "đang có biên lãi dương trên toàn mạng."}`,
-    nowEn: (_s, a) => `Current MVRV is ${a.onchain?.mvrv ?? "--"}: ${(a.onchain?.mvrv ?? 2) <= 1.2 ? "near or below network cost basis — historical value zone." : "network sits comfortably in profit."}`,
+    nowVi: (_s, a) => `MVRV hiện ở ${a.onchain?.mvrv ?? "--"}: ${(a.onchain?.mvrv ?? 2) <= 1.2 ? "giá đang gần hoặc dưới giá vốn trung bình của cả mạng. Rẻ hơn trước, nhưng không có nghĩa là đã hết giảm." : "đang có biên lãi dương trên toàn mạng."}`,
+    nowEn: (_s, a) => `Current MVRV is ${a.onchain?.mvrv ?? "--"}: ${(a.onchain?.mvrv ?? 2) <= 1.2 ? "price is near or below the network cost basis. Cheaper than before, but not proof the fall is over." : "network sits comfortably in profit."}`,
   },
   sth_cost: {
     titleVi: "STH Cost Basis (Giá vốn người mua ngắn hạn)",
@@ -203,18 +205,18 @@ const GLOSSARY = {
   realized_price: {
     titleVi: "Realized Price (Giá vốn toàn mạng)",
     titleEn: "Realized Price (Network Cost Basis)",
-    defVi: "Giá vốn trung bình tính từ lần di chuyển cuối cùng của toàn bộ coin. Trong lịch sử BTC, chạm hoặc tiệm cận mốc này thường là vùng đệm đáy chu kỳ.",
-    defEn: "Average on-chain acquisition price across all coins. Historically acts as major cycle floor support.",
-    nowVi: (s, a) => `Realized Price hiện ở ${fmtPrice(a.onchain?.realized_price, s)} — vùng hỗ trợ nền tảng quan trọng nhất bên dưới.`,
-    nowEn: (s, a) => `Realized Price sits at ${fmtPrice(a.onchain?.realized_price, s)} — deepest structural support below spot.`,
+    defVi: "Giá vốn trung bình tính từ lần di chuyển cuối cùng của toàn bộ coin. Giá BTC từng xuống dưới mốc này nhiều tháng, nên đây không phải đáy chắc chắn.",
+    defEn: "Average on-chain acquisition price across all coins. BTC has traded below it for months at a time, so it is not a guaranteed floor.",
+    nowVi: (s, a) => `Realized Price hiện ở ${fmtPrice(a.onchain?.realized_price, s)}.`,
+    nowEn: (s, a) => `Realized Price sits at ${fmtPrice(a.onchain?.realized_price, s)}.`,
   },
   cb_prem: {
     titleVi: "Coinbase Premium (Dòng tiền Spot Mỹ)",
     titleEn: "Coinbase Premium (US Spot Bid)",
-    defVi: "Chênh lệch giá giữa Coinbase (USD) và Binance (USDT). Dương (+) là tổ chức Mỹ mua gom chủ động; âm (-) là Mỹ đang bán ròng.",
-    defEn: "Spread between Coinbase USD and Binance USDT spot prices. Positive = US buying; negative = US selling.",
-    nowVi: (_s, a) => `24h ở ${fmtPct(a.spot?.coinbase_premium_24h_pct, 3)} / 7D ở ${fmtPct(a.spot?.coinbase_premium_7d_pct, 3)}. Cần vượt >0% để xác nhận đáy bền.`,
-    nowEn: (_s, a) => `24h at ${fmtPct(a.spot?.coinbase_premium_24h_pct, 3)} / 7D at ${fmtPct(a.spot?.coinbase_premium_7d_pct, 3)}. Needs >0% to confirm demand.`,
+    defVi: "Chênh lệch giá giữa Coinbase (USD) và Binance (USDT). Đã trừ chênh lệch giá USDT. Dương: giá ở Mỹ cao hơn một chút; âm: thấp hơn. Bình thường chỉ dao động khoảng ±0,02%. Chỉ để tham khảo, chưa chứng minh được là báo trước giá.",
+    defEn: "Spread between Coinbase USD and Binance USDT spot prices. Adjusted for the USDT price. Positive: slightly dearer in the US; negative: cheaper. It normally stays within about ±0.02%. Context only, not a proven early signal.",
+    nowVi: (_s, a) => `24h ở ${fmtPct(a.spot?.coinbase_premium_24h_pct, 3)} / 7D ở ${fmtPct(a.spot?.coinbase_premium_7d_pct, 3)}.`,
+    nowEn: (_s, a) => `24h at ${fmtPct(a.spot?.coinbase_premium_24h_pct, 3)} / 7D at ${fmtPct(a.spot?.coinbase_premium_7d_pct, 3)}.`,
   },
   spot_cvd: {
     titleVi: "Spot CVD (Chênh lệch khối lượng mua/bán chủ động)",
@@ -290,10 +292,10 @@ const TOUR_STEPS = [
   {
     view: "overview",
     selector: "#ov-decision-rows",
-    titleVi: "Quyết định tức thì & Trạng thái đáy/đỉnh",
-    descVi: "Tóm tắt thẳng 3 câu trả lời: Có nên bán tháo? Đã an toàn gom mạnh chưa? Và tỷ lệ giải ngân hợp lý.",
-    titleEn: "Instant Spot Decision & Tension",
-    descEn: "Clear yes/no guidance separating trend direction from contrarian oversold/euphoria tension.",
+    titleVi: "Ba câu hỏi trước khi mua hoặc bán",
+    descVi: "Ba câu trả lời ngắn: Có nên bán vì hoảng? Đã an toàn để mua mạnh chưa? Và nên làm gì lúc này. App chỉ cảnh báo rủi ro, không xác nhận được đáy hay đỉnh.",
+    titleEn: "Three Questions Before You Act",
+    descEn: "Three short answers about risk. The app warns; it cannot confirm a bottom or a top.",
     legendVi: [],
     legendEn: [],
   },
@@ -320,10 +322,10 @@ const TOUR_STEPS = [
   {
     view: "forecast",
     selector: "#dca-section",
-    titleVi: "Chia vốn Spot thông minh",
-    descVi: "Nhập số vốn dự kiến để biết mức giải ngân hiện tại và mô phỏng mức tăng lên 35% khi dòng tiền Mỹ đảo chiều.",
-    titleEn: "Interactive Spot Capital Sizer",
-    descEn: "Input capital to see live deployment vs. dry powder and simulate the 35% flip scenario.",
+    titleVi: "Giới hạn tiền mua",
+    descVi: "Nhập tổng vốn và ghi lại mỗi lần mua. App giới hạn mỗi lần 10% vốn, cách nhau 7 ngày, không quá 30% trong 30 ngày.",
+    titleEn: "Buy Limit",
+    descEn: "Enter your capital and log each buy. The limit is 10% per buy, 7 days apart, and 30% in 30 days.",
     legendVi: [],
     legendEn: [],
   },
@@ -343,8 +345,8 @@ const state = {
   asset: "BTC",
   view: "overview",
   lang: localStorage.getItem("crypto_radar_lang") || "vi",
+  buyDraft: "",
   capital: Math.max(100, Number(localStorage.getItem("crypto_radar_capital")) || 5000),
-  dcaSimFlip: false,
   activeHorizon: "1w",
   activeOrb: "spot_flow",
   selectedWeek: null,
@@ -570,53 +572,72 @@ function renderOverview(sym, asset, snap) {
 
   // 3 Q&A Decision Cards (Screen 1 Pearl Surface — direct answers without toggle switches)
   const mvrv = onchain.mvrv;
-  const cbPrem = spot.coinbase_premium_24h_pct;
   const etf5d = asset.etf?.flow_5d_usd;
 
   let q1Ans, q1Tone, q1Why;
   if (revScore <= -55) {
-    q1Ans = isEn ? "NO — Deeply Oversold" : "KHÔNG — Đang vùng quá bán sâu";
+    q1Ans = isEn ? "Do not sell out of panic" : "Đừng bán vì hoảng";
     q1Tone = "qa-tone-cold";
     q1Why = isEn
-      ? `Stretch is ${revScore} (${revZone})${mvrv != null ? ` with MVRV ${mvrv}` : ""}; panic-selling here risks selling near bottoms.`
-      : `Stretch ở mức ${revScore} (${revZone})${mvrv != null ? `, MVRV ${mvrv}` : ""} — bán tháo đuổi lúc này dễ dính đúng vùng đáy.`;
+      ? `Price has fallen a lot and many people are panicking (Stretch ${revScore}). This is NOT a buy signal: price can still go lower.`
+      : `Giá đã giảm sâu và nhiều người đang hoảng (Stretch ${revScore}). Đây KHÔNG phải tín hiệu mua: giá vẫn có thể giảm tiếp.`;
   } else if (revScore >= 55) {
-    q1Ans = isEn ? "SCALE OUT — Euphoria Zone" : "CHỐT LỜI DẦN — Vùng quá nóng";
+    q1Ans = isEn ? "Very hot — do not add" : "Đang rất nóng — Đừng mua thêm";
+    q1Tone = "qa-tone-amber";
+    q1Why = isEn
+      ? `Stretch is +${revScore}. If you already have a profit-taking plan, follow it; do not decide in a rush.`
+      : `Stretch +${revScore}. Nếu đã có kế hoạch chốt lời từ trước thì làm đúng kế hoạch, không quyết định vội.`;
+  } else if (status === "RED") {
+    q1Ans = isEn ? "HIGH RISK — Do not add because it looks cheap" : "RỦI RO CAO — Đừng mua thêm vì thấy giá rẻ";
     q1Tone = "qa-tone-red";
     q1Why = isEn
-      ? `Stretch hit +${revScore} (${revZone}); take partial profits into retail FOMO.`
-      : `Stretch đạt +${revScore} (${revZone}); nên chốt lời từng phần khi đám đông FOMO.`;
+      ? "The overall status is RED. This is a warning, not a sell order."
+      : "Trạng thái chung đang RED. Đây là cảnh báo, không phải lệnh bán.";
+  } else if (status === "UNKNOWN") {
+    q1Ans = isEn ? "NO CALL — Incomplete Data" : "CHƯA RÕ — Thiếu dữ liệu";
+    q1Tone = "qa-tone-amber";
+    q1Why = isEn ? "Some data sources are down; wait for the next complete update." : "Một số nguồn dữ liệu đang lỗi; chờ lần cập nhật đủ dữ liệu.";
   } else {
-    q1Ans = isEn ? "HOLD CORE — Balanced Range" : "GIỮ VỊ THẾ — Vùng cân bằng";
+    q1Ans = isEn ? "No reason to rush" : "Không có lý do để vội";
     q1Tone = "qa-tone-neutral";
     q1Why = isEn
-      ? `Stretch (${revScore}) is neutral; avoid emotional trades and follow Trend regime.`
-      : `Stretch (${revScore}) trung tính, chưa quá bán hay quá nóng — bám theo xu hướng dòng tiền.`;
+      ? `Stretch (${revScore}) is not at an extreme.`
+      : `Stretch (${revScore}) chưa tới mức cực đoan.`;
   }
 
   let q2Ans, q2Tone, q2Why;
   if (tone === "strong_buy" || tone === "buy") {
-    q2Ans = isEn ? "YES — Accumulation Confirmed" : "CÓ — Dòng tiền & Mỹ đang gom";
-    q2Tone = "qa-tone-green";
-    q2Why = isEn
-      ? "Trend & US Spot demand align; staged DCA entries carry favorable risk/reward."
-      : "Xu hướng ổn định kèm lực mua Spot Mỹ/ETF tích cực, phù hợp giải ngân theo nhịp.";
-  } else if (status === "RED" || tone === "wait" || tone === "caution" || tone === "sell") {
-    q2Ans = isEn ? "NOT YET — Wait for Demand" : "CHƯA — Mỹ & ETF còn lực xả";
+    q2Ans = isEn ? "NO — If you buy, keep it small" : "CHƯA — Nếu mua, chỉ mua phần nhỏ";
     q2Tone = "qa-tone-amber";
     q2Why = isEn
-      ? `Trend is ${status} (${cbPrem != null ? `CB Prem ${fmtPct(cbPrem, 3)}` : "weak spot"}${etf5d != null ? `, 5D ETF ${fmtM(etf5d)}` : ""}); hold dry powder.`
-      : `Xu hướng ${status} (${cbPrem != null ? `CB Prem ${fmtPct(cbPrem, 3)}` : "cầu Spot yếu"}${etf5d != null ? `, ETF 5D ${fmtM(etf5d)}` : ""}) — chưa vội all-in bắt dao rơi.`;
+      ? "No signal here is strong enough for a big buy. A low price can still go lower."
+      : "Không có tín hiệu nào đủ chắc để mua mạnh. Giá thấp vẫn có thể giảm tiếp.";
+  } else if (status === "UNKNOWN") {
+    q2Ans = isEn ? "NO CALL — Incomplete Data" : "CHƯA RÕ — Thiếu dữ liệu";
+    q2Tone = "qa-tone-amber";
+    q2Why = isEn
+      ? "Some data sources are down, so Trend/Risk is unknown; wait for the next complete update."
+      : "Một số nguồn dữ liệu đang lỗi nên chưa xác định được Trend/Risk; chờ lần cập nhật đủ dữ liệu.";
+  } else if (status === "RED") {
+    q2Ans = isEn ? "NO — Risk is high" : "CHƯA — Rủi ro đang cao";
+    q2Tone = "qa-tone-red";
+    q2Why = isEn
+      ? `Trend/Risk is RED${etf5d != null ? `, 5-day ETF flow ${fmtM(etf5d)}` : ""}. Do not add just because price has fallen or is bouncing.`
+      : `Trend/Risk đang RED${etf5d != null ? `, dòng tiền ETF 5 ngày ${fmtM(etf5d)}` : ""}. Đừng mua thêm chỉ vì giá đã giảm hay đang hồi.`;
+  } else if (tone === "wait" || tone === "caution" || tone === "sell") {
+    q2Ans = isEn ? "NO — Do not add now" : "CHƯA — Đừng mua thêm lúc này";
+    q2Tone = "qa-tone-amber";
+    q2Why = isEn ? "See what to do in card 3." : "Xem việc nên làm ở thẻ 3.";
   } else {
-    q2Ans = isEn ? "SELECTIVE — Small Tranches" : "CHỌN LỌC — Mua nhỏ theo nhịp";
-    q2Tone = "qa-tone-amber";
+    q2Ans = isEn ? "NO SIGNAL — Nothing to do today" : "KHÔNG CÓ TÍN HIỆU — Hôm nay không cần làm gì";
+    q2Tone = "qa-tone-neutral";
     q2Why = isEn
-      ? "Mixed pillar signals; favor patient limit orders over chasing green candles."
-      : "Các trụ còn phân hóa; ưu tiên đặt mua từng phần nhỏ, tránh mua đuổi.";
+      ? "No signal does not mean it is safe. If you buy on a schedule, keep to the planned amount."
+      : "Không có tín hiệu không có nghĩa là an toàn. Nếu bạn mua định kỳ thì giữ đúng số tiền đã định.";
   }
 
   const q3Ans = (isEn ? sug.label_en : sug.label_vi) || (isEn ? "Follow Discipline" : "Giữ kỷ luật vốn");
-  const q3Tone = (tone === "strong_buy" || tone === "buy") ? "qa-tone-green" : (tone === "sell" ? "qa-tone-red" : "qa-tone-cold");
+  const q3Tone = tone === "wait" || tone === "caution" || tone === "sell" ? "qa-tone-amber" : "qa-tone-cold";
   const q3Why = (isEn ? sug.allocation_en : sug.allocation_vi) || (isEn ? sug.rationale_en : sug.rationale_vi) || "--";
 
   const qaCards = [
@@ -637,7 +658,7 @@ function renderOverview(sym, asset, snap) {
       icon: '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>',
     },
     {
-      q: isEn ? "3. Optimal Spot plan now?" : "3. Hành động tối ưu lúc này?",
+      q: isEn ? "3. What to do now?" : "3. Nên làm gì lúc này?",
       a: q3Ans,
       tone: q3Tone,
       why: q3Why,
@@ -704,6 +725,8 @@ function renderPillarsView(sym, asset, snap) {
   const otherSym = sym === "BTC" ? "ETH" : "BTC";
   const otherAsset = getAssetData(snap, otherSym) || {};
   const px = spot.price;
+  const lateDays = onchain.onchain_age_days;
+  const lateNote = escapeHtml(onchain.onchain_date || "--") + (lateDays > 2 ? (isEn ? ` (${lateDays} days old)` : ` (cũ ${lateDays} ngày)`) : "");
 
   $("pillars-heading").textContent = tr.pillarsHeading(sym);
   $("pillars-sub").textContent = tr.pillarsSub;
@@ -726,7 +749,7 @@ function renderPillarsView(sym, asset, snap) {
       icon: '<path d="M5 17l5-5 4 4 5-8"/><path d="M15 8h4v4"/>',
       title: isEn ? "6. Spot Flow & US Bid" : "6. Dòng tiền Spot Mỹ",
       rows: [
-        { lbl: termHtml("cb_prem", "CB Prem 24h / 7D"), sub: isEn ? "Coinbase vs Binance institutional spread" : "Chênh lệch lực mua tổ chức Mỹ", val: `${fmtPct(spot.coinbase_premium_24h_pct, 3)} / ${fmtPct(spot.coinbase_premium_7d_pct, 3)}` },
+        { lbl: termHtml("cb_prem", "CB Prem 24h / 7D"), sub: isEn ? "Coinbase vs Binance price gap" : "Chênh giá Coinbase so với Binance", val: `${fmtPct(spot.coinbase_premium_24h_pct, 3)} / ${fmtPct(spot.coinbase_premium_7d_pct, 3)}` },
         { lbl: termHtml("spot_cvd", "Spot CVD 24h / 7D"), sub: isEn ? "Net aggressive spot volume delta" : "Chênh lệch mua/bán chủ động Spot", val: `${fmtM(spot.spot_cvd_24h_usd)} / ${fmtM(spot.spot_cvd_7d_usd)}` },
         { lbl: isEn ? "Vol Ratio / F&G" : "Vol 24h / F&G", sub: `Taker ${spot.spot_taker_buy_ratio_24h != null ? `${(spot.spot_taker_buy_ratio_24h * 100).toFixed(1)}%` : "--"} · BTC.D ${spot.btc_dominance_pct ?? "--"}%`, val: `${spot.spot_vol_ratio ?? "--"}x · ${fng.value ?? "--"}` },
       ],
@@ -804,9 +827,9 @@ function renderPillarsView(sym, asset, snap) {
             { lbl: "ETH/BTC 30D", sub: `ETH.D ${spot.eth_dominance_pct ?? "--"}%`, val: fmtPct(spot.ethbtc_30d_pct) },
           ]
         : [
-            { lbl: termHtml("mvrv", "MVRV / Realized"), sub: termHtml("realized_price", isEn ? "Network cost floor" : "Giá vốn toàn mạng"), val: `${onchain.mvrv ?? "--"} / ${fmtUsd(onchain.realized_price)}` },
-            { lbl: termHtml("sth_cost", "STH Cost / Ratio"), sub: isEn ? "Holders <155 days breakeven" : "Giá vốn người mua ngắn hạn", val: `${fmtUsd(onchain.sth_realized_price)} / ${onchain.sth_mvrv ?? "--"}` },
-            { lbl: "SOPR / Hash Ribbons", sub: `30D ${onchain.hashrate_30d_ehs ?? "--"} vs 60D ${onchain.hashrate_60d_ehs ?? "--"}`, val: `${onchain.sopr ?? "--"} · ${onchain.hash_ribbons_state || "--"}` },
+            { lbl: termHtml("mvrv", "MVRV / Realized"), sub: `${termHtml("realized_price", isEn ? "Network cost" : "Giá vốn toàn mạng")} · ${escapeHtml(onchain.mvrv_cm_date || "--")}`, val: `${onchain.mvrv ?? "--"} / ${fmtUsd(onchain.realized_price)}` },
+            { lbl: termHtml("sth_cost", "STH Cost / Ratio"), sub: `${isEn ? "Holders &lt;155 days" : "Giá vốn người mua ngắn hạn"} · ${lateNote}`, val: `${fmtUsd(onchain.sth_realized_price)} / ${onchain.sth_mvrv ?? "--"}` },
+            { lbl: "SOPR / Hash Ribbons", sub: `SOPR ${lateNote} · 30D ${onchain.hashrate_30d_ehs ?? "--"} vs 60D ${onchain.hashrate_60d_ehs ?? "--"}`, val: `${onchain.sopr ?? "--"} · ${onchain.hash_ribbons_state || "--"}` },
           ],
     },
     {
@@ -867,8 +890,8 @@ function renderPillarsView(sym, asset, snap) {
       title: isEn ? "Tap '?' Terms to Explain" : "Bấm vào dấu '?' để xem giải thích",
       rows: [
         { lbl: termHtml("stretch", "Stretch (-100 .. +100)"), sub: isEn ? "Tap for plain-English guide" : "Bấm '?' để đọc định nghĩa dễ hiểu", val: `${asset.reversal?.score ?? "--"}` },
-        { lbl: termHtml("cb_prem", "Coinbase Premium"), sub: isEn ? "Tracks US Spot institutional flow" : "Đo dòng tiền mua/bán của tổ chức Mỹ", val: fmtPct(spot.coinbase_premium_24h_pct, 3) },
-        { lbl: termHtml("realized_price", "MVRV & Realized Price"), sub: isEn ? "On-chain network cost floor" : "Giá vốn trung bình toàn mạng lưới", val: `${onchain.mvrv ?? "--"}` },
+        { lbl: termHtml("cb_prem", "Coinbase Premium"), sub: isEn ? "Coinbase vs Binance price gap" : "Chênh giá Coinbase so với Binance", val: fmtPct(spot.coinbase_premium_24h_pct, 3) },
+        { lbl: termHtml("realized_price", "MVRV & Realized Price"), sub: isEn ? "Average network cost" : "Giá vốn trung bình toàn mạng lưới", val: `${onchain.mvrv ?? "--"}` },
       ],
     },
   ];
@@ -1028,88 +1051,101 @@ function renderForecastView(sym, asset, snap) {
     });
   }
 
-  // Interactive DCA Capital Sizer in Dark Frosted Glass Cards
+  renderBuyGuard(sym, asset, snap);
+}
+
+const BUYS_KEY = "crypto_radar_buys";
+const MAX_SNAPSHOT_AGE_H = 6; // the collector runs every 2 hours
+
+function loadBuys() {
+  try {
+    const list = JSON.parse(localStorage.getItem(BUYS_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((b) => Number.isFinite(b?.at) && b?.usd > 0) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+// How much may be bought now, given what the user already logged as bought
+function renderBuyGuard(sym, asset, snap) {
+  const isEn = state.lang === "en";
   const sug = asset.spot_suggestion || {};
-  const tone = sug.tone || "wait";
-  const livePctMap = { strong_buy: 0.45, buy: 0.30, hold: 0.15, wait: 0.05, caution: 0.0, sell: 0.0 };
-  const livePct = livePctMap[tone] ?? 0.10;
-  const pctBuy = state.dcaSimFlip ? 0.35 : livePct;
-
   const cap = Math.max(100, Number(state.capital) || 5000);
-  const buyUsd = Math.round(cap * pctBuy);
-  const cashUsd = cap - buyUsd;
-  const spotPx = asset.spot?.price || 1;
-  const coinQty = buyUsd / spotPx;
-  const h1m = asset.forecasts?.horizons?.["1m"];
-  const watchZoneLow = asset.onchain?.realized_price || h1m?.low_price || spotPx * 0.85;
-  const watchZoneHigh = h1m?.target_price || spotPx * 0.95;
-  const watchText = `${fmtPrice(Math.min(watchZoneLow, watchZoneHigh), sym)} – ${fmtPrice(Math.max(watchZoneLow, watchZoneHigh), sym)}`;
-
-  const rawWatch = (isEn ? sug.watch_en : sug.watch_vi) || "";
-  const triggerItems = rawWatch.replace(/^[^:]+:\s*/, "").split(/[;,.]+/).map((s) => s.trim()).filter((s) => s.length > 3).slice(0, 3);
-
-  $("dca-sizer-container").innerHTML = `
-    <div class="dca-glass-panel">
-      <div class="dca-top-controls">
-        <div class="dca-cap-row">
-          <label for="cap-input" style="font-size:0.8rem;font-weight:700;color:#dbe7ff">${isEn ? "Capital ($):" : "Vốn ($):"}</label>
-          <input id="cap-input" class="cap-input" type="number" min="100" step="100" value="${cap}" />
-          ${[1000, 5000, 10000, 25000].map((v) => `
-            <button type="button" class="preset-btn ${cap === v ? "active" : ""}" data-cap="${v}">$${v / 1000}k</button>
-          `).join("")}
-        </div>
-        <div class="seg-toggle" role="group" aria-label="Allocation simulation">
-          <button type="button" class="seg-btn ${!state.dcaSimFlip ? "active" : ""}" data-sim="0">${isEn ? `Live (${Math.round(livePct * 100)}%)` : `Thực tế (${Math.round(livePct * 100)}%)`}</button>
-          <button type="button" class="seg-btn ${state.dcaSimFlip ? "active" : ""}" data-sim="1">${isEn ? "If Flip (35%)" : "Nếu đảo chiều (35%)"}</button>
-        </div>
-      </div>
-
-      <div class="glass-card-row">
-        <div class="halo-orb ${state.dcaSimFlip || livePct >= 0.25 ? "halo-mint" : "halo-amber"}">${Math.round(pctBuy * 100)}%</div>
-        <div class="g-row-mid">
-          <div class="g-row-title">${isEn ? "Deploy Now vs Reserve" : "Giải ngân ngay & Giữ tiền mặt"}</div>
-          <div class="g-row-sub">${coinQty.toFixed(sym === "BTC" ? 4 : 2)} ${sym} · ${isEn ? "Cash" : "Tiền mặt"} ${fmtUsd(cashUsd)}</div>
-        </div>
-        <div class="g-row-right">${fmtUsd(buyUsd)}</div>
-      </div>
-
-      <div class="glass-card-row">
-        <div class="halo-orb halo-cyan">1M</div>
-        <div class="g-row-mid">
-          <div class="g-row-title">${isEn ? "Support Watch Zone" : "Vùng giá chờ đón Spot"}</div>
-          <div class="g-row-sub">${watchText}</div>
-        </div>
-        <div class="g-row-right">${fmtPrice(watchZoneLow, sym)}</div>
-      </div>
-
-      ${triggerItems.length ? `<div class="trigger-pills">${triggerItems.map((it) => `<span class="trigger-pill">${escapeHtml(it)}</span>`).join("")}</div>` : ""}
-    </div>`;
+  const buys = loadBuys();
+  const ageH = (Date.now() - Date.parse(snap?.timestamp_utc)) / 3600000;
+  const isOld = !(ageH <= MAX_SNAPSHOT_AGE_H);
+  const a = buyAllowance(cap, buys, Date.now(), !isOld && (sug.tone === "buy" || sug.tone === "strong_buy"));
+  const day = (ms) => new Date(ms).toLocaleDateString(isEn ? "en-GB" : "vi-VN", { day: "2-digit", month: "2-digit" });
+  const why = {
+    signal: isOld
+      ? (isEn ? `Data is over ${MAX_SNAPSHOT_AGE_H} hours old. Wait for an update` : `Dữ liệu cũ hơn ${MAX_SNAPSHOT_AGE_H} giờ, chờ cập nhật`)
+      : (isEn ? "The app advises not to add right now" : "App đang khuyên chưa mua thêm"),
+    gap: isEn ? `Bought recently. Next buy from ${day(a.nextAt)}` : `Vừa mua gần đây. Lần tiếp theo từ ${day(a.nextAt)}`,
+    cap: isEn ? `30-day cap reached. Opens again ${day(a.nextAt)}` : `Đã chạm trần 30 ngày. Mở lại từ ${day(a.nextAt)}`,
+  }[a.reason] || (isEn ? "Optional, not a recommendation to buy" : "Mức tối đa, không phải lời khuyên nên mua");
+  const pct = (x) => Math.round(x * 100);
 
   const box = $("dca-sizer-container");
-  box.querySelectorAll("[data-cap]").forEach((b) => {
-    b.addEventListener("click", () => {
-      state.capital = Number(b.dataset.cap) || 5000;
-      localStorage.setItem("crypto_radar_capital", String(state.capital));
-      renderForecastView(sym, asset, snap);
-    });
+  box.innerHTML = `
+    <div class="dca-glass-panel">
+      <div class="dca-cap-row">
+        <label for="cap-input" style="font-size:0.8rem;font-weight:700;color:#dbe7ff">${isEn ? "Total capital ($):" : "Tổng vốn ($):"}</label>
+        <input id="cap-input" class="cap-input" type="number" min="100" step="100" value="${cap}" />
+        ${[1000, 5000, 10000, 25000].map((v) => `
+          <button type="button" class="preset-btn ${cap === v ? "active" : ""}" data-cap="${v}">$${v / 1000}k</button>
+        `).join("")}
+      </div>
+
+      <div class="glass-card-row">
+        <div class="halo-orb halo-amber">${pct(a.usd / cap)}%</div>
+        <div class="g-row-mid">
+          <div class="g-row-title">${isEn ? "Most you may buy now" : "Được mua tối đa lúc này"}</div>
+          <div class="g-row-sub" id="buy-why">${escapeHtml(why)}</div>
+        </div>
+        <div class="g-row-right" id="buy-max">${fmtUsd(a.usd)}</div>
+      </div>
+
+      <div class="glass-card-row">
+        <div class="halo-orb halo-cyan">30D</div>
+        <div class="g-row-mid">
+          <div class="g-row-title">${isEn ? "Bought in the last 30 days" : "Đã mua trong 30 ngày qua"}</div>
+          <div class="g-row-sub">${isEn ? "Cap" : "Trần"} ${fmtUsd(a.capUsd)} (${pct(BUY_LIMITS.windowCap)}% ${isEn ? "of capital, BTC + ETH" : "vốn, tính chung BTC và ETH"})</div>
+        </div>
+        <div class="g-row-right" id="buy-spent">${fmtUsd(a.spent)}</div>
+      </div>
+
+      <div class="dca-cap-row">
+        <label for="buy-input" style="font-size:0.8rem;font-weight:700;color:#dbe7ff">${isEn ? "I just bought ($):" : "Tôi vừa mua ($):"}</label>
+        <input id="buy-input" class="cap-input" type="number" min="1" step="any" value="${escapeHtml(state.buyDraft)}" />
+        <button type="button" class="preset-btn" id="btn-buy-log">${isEn ? "Log it" : "Ghi lại"}</button>
+        ${buys.length ? `<button type="button" class="preset-btn" id="btn-buy-undo">${isEn ? "Undo last" : "Xóa lần ghi cuối"}</button>` : ""}
+      </div>
+      <div class="g-row-sub">${isEn
+        ? `Rule: at most ${pct(BUY_LIMITS.perBuy)}% per buy, ${BUY_LIMITS.gapDays} days apart. Log every buy, including buys the app did not suggest. Saved on this device only; the app never buys for you.`
+        : `Quy tắc: mỗi lần tối đa ${pct(BUY_LIMITS.perBuy)}% vốn, cách nhau ${BUY_LIMITS.gapDays} ngày. Hãy ghi mọi lần mua, kể cả khi app không gợi ý. Chỉ lưu trên máy này; app không tự mua.`}</div>
+    </div>`;
+
+  const setCapital = (val) => {
+    if (!(val >= 100)) return;
+    state.capital = val;
+    localStorage.setItem("crypto_radar_capital", String(val));
+    renderBuyGuard(sym, asset, snap);
+  };
+  const saveBuys = (list) => {
+    state.buyDraft = "";
+    localStorage.setItem(BUYS_KEY, JSON.stringify(list));
+    renderBuyGuard(sym, asset, snap);
+  };
+  box.querySelectorAll("[data-cap]").forEach((b) => b.addEventListener("click", () => setCapital(Number(b.dataset.cap))));
+  $("cap-input").addEventListener("change", (e) => setCapital(Number(e.target.value)));
+  // Kept in state so a data refresh does not wipe the amount being typed
+  $("buy-input").addEventListener("input", (e) => { state.buyDraft = e.target.value; });
+  // Read the log again on click: another tab may have added a buy
+  $("btn-buy-log").addEventListener("click", () => {
+    const usd = Number($("buy-input").value);
+    if (usd > 0) saveBuys([...loadBuys(), { at: Date.now(), usd, sym }]);
   });
-  box.querySelectorAll("[data-sim]").forEach((b) => {
-    b.addEventListener("click", () => {
-      state.dcaSimFlip = b.dataset.sim === "1";
-      renderForecastView(sym, asset, snap);
-    });
-  });
-  const capEl = $("cap-input");
-  if (capEl) {
-    capEl.addEventListener("change", () => {
-      const val = Number(capEl.value);
-      if (val >= 100) {
-        state.capital = val;
-        localStorage.setItem("crypto_radar_capital", String(state.capital));
-        renderForecastView(sym, asset, snap);
-      }
-    });
-  }
+  $("btn-buy-undo")?.addEventListener("click", () => saveBuys(loadBuys().slice(0, -1)));
 }
 
 function renderWeeklyView(sym, asset, snap) {

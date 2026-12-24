@@ -1114,11 +1114,6 @@ input:focus-visible {
   flex-direction: column;
   gap: 10px;
 }
-.dca-top-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .dca-cap-row {
   display: flex;
   align-items: center;
@@ -1154,44 +1149,6 @@ input:focus-visible {
   background: rgba(72, 210, 255, 0.22);
   color: #ffffff;
 }
-.seg-toggle {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 11px;
-  background: rgba(12, 18, 36, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-}
-.seg-btn {
-  min-height: 32px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: rgba(206, 220, 248, 0.76);
-  font-family: var(--sans);
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.seg-btn.active {
-  background: rgba(255, 255, 255, 0.92);
-  color: #1c2440;
-}
-.trigger-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.trigger-pill {
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(162, 214, 255, 0.16);
-  font-size: 0.75rem;
-  color: rgba(224, 234, 255, 0.88);
-}
-
 /* ═══════════════════════════════════════════════════════════
    SCREEN 4: WEEKLY & AI SCORE
    ═══════════════════════════════════════════════════════════ */

@@ -87,6 +87,13 @@ HORIZON_SPECS: dict[str, dict[str, Any]] = {
 
 HORIZON_ORDER = ("12h", "1d", "3d", "1w", "1m", "1q")
 
+# USDT-adjusted Coinbase premium (24h average, %): about the 2.5th / 10th / 90th percentile of 2024-2026.
+# These mark an unusual reading, not a proven signal: on that history the premium gave no early drop warning.
+CB_PREMIUM: dict[str, dict[str, float]] = {
+    "BTC": {"strong_sell": -0.018, "sell": -0.008, "buy": 0.012},
+    "ETH": {"strong_sell": -0.013, "sell": -0.006, "buy": 0.009},
+}
+
 # Domain-grounded prior weights per horizon (short horizons favor flows/positioning; long horizons favor liquidity/valuation)
 PRIOR_WEIGHTS: dict[str, dict[str, float]] = {
     "12h": {
@@ -263,27 +270,28 @@ def extract_features(symbol: str, asset: dict[str, Any], shared: dict[str, Any])
 
     # 2. Spot Flow & US Institutional Bid (weight institutional CB Premium higher than retail Binance taker noise)
     sf_weighted: list[tuple[float, float]] = []
+    cb_strong = -CB_PREMIUM[symbol]["strong_sell"]
     cb24 = spot.get("coinbase_premium_24h_pct")
     cb7 = spot.get("coinbase_premium_7d_pct")
     if cb24 is not None:
-        sf_weighted.append((0.50, clamp(float(cb24) / 0.10, -1.0, 1.0)))
+        sf_weighted.append((0.50, clamp(float(cb24) / cb_strong, -1.0, 1.0)))
     if cb7 is not None:
-        sf_weighted.append((0.25, clamp(float(cb7) / 0.10, -1.0, 1.0)))
+        sf_weighted.append((0.25, clamp(float(cb7) / cb_strong, -1.0, 1.0)))
     cvd7 = spot.get("spot_cvd_7d_usd")
     if cvd7 is not None:
         cvd_scale = 200e6 if is_eth else 400e6
         cvd_sig = clamp(float(cvd7) / cvd_scale, -1.0, 1.0)
-        if cb24 is not None and cb24 <= -0.08:
+        if cb24 is not None and cb24 <= -cb_strong:
             cvd_sig = min(cvd_sig, 0.0)
-        elif cb24 is not None and cb24 >= 0.08:
+        elif cb24 is not None and cb24 >= cb_strong:
             cvd_sig = max(cvd_sig, 0.0)
         sf_weighted.append((0.15, cvd_sig))
     taker = spot.get("spot_taker_buy_ratio_24h")
     if taker is not None:
         taker_sig = clamp((float(taker) - 0.50) / 0.05, -1.0, 1.0)
-        if cb24 is not None and cb24 <= -0.08:
+        if cb24 is not None and cb24 <= -cb_strong:
             taker_sig = min(taker_sig, 0.0)
-        elif cb24 is not None and cb24 >= 0.08:
+        elif cb24 is not None and cb24 >= cb_strong:
             taker_sig = max(taker_sig, 0.0)
         sf_weighted.append((0.10, taker_sig))
     spot_flow = (sum(w * s for w, s in sf_weighted) / sum(w for w, _ in sf_weighted)) if sf_weighted else 0.0
@@ -368,7 +376,7 @@ def extract_features(symbol: str, asset: dict[str, Any], shared: dict[str, Any])
     # 7. Contrarian Mean Reversion (positive when deeply oversold/CAPITULATION, negative in EUPHORIA)
     rev_score = rev.get("score")
     mean_reversion = clamp(-(float(rev_score) / 100.0), -1.0, 1.0) if isinstance(rev_score, (int, float)) else 0.0
-    notes["mean_reversion"] = "Nén quá bán sâu (lực hồi kỹ thuật)" if mean_reversion > 0.25 else ("Quá nóng hưng phấn (lực kéo điều chỉnh)" if mean_reversion < -0.25 else "Chưa quá mua/quá bán")
+    notes["mean_reversion"] = "Giá đã giảm nhiều (không phải tín hiệu đáy)" if mean_reversion > 0.25 else ("Quá nóng hưng phấn (lực kéo điều chỉnh)" if mean_reversion < -0.25 else "Chưa quá mua/quá bán")
 
     # 8. On-Chain Valuation & Fundamentals
     oc_parts: list[float] = []
@@ -384,7 +392,7 @@ def extract_features(symbol: str, asset: dict[str, Any], shared: dict[str, Any])
     elif not is_eth and onchain.get("hash_ribbons_state") == "CAPITULATION":
         oc_parts.append(-0.4)
     onchain_value = sum(oc_parts) / len(oc_parts) if oc_parts else 0.0
-    notes["onchain_value"] = "Định giá On-chain vùng rẻ hấp dẫn" if onchain_value > 0.15 else ("Định giá On-chain cao / dòng vốn yếu" if onchain_value < -0.15 else "Định giá On-chain hợp lý")
+    notes["onchain_value"] = "Giá thấp so với giá vốn mạng (vẫn có thể giảm tiếp)" if onchain_value > 0.15 else ("Định giá On-chain cao / dòng vốn yếu" if onchain_value < -0.15 else "Định giá On-chain hợp lý")
 
     feats = {
         "trend_cycle": round(trend_cycle, 4),

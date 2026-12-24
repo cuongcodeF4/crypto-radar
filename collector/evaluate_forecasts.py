@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import sys
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from forecast_engine import (
     FEATURE_NAMES,
@@ -31,37 +33,18 @@ from forecast_engine import (
 
 EVAL_REPORT_PATH = STATE_DIR / "eval_report.json"
 WEEKLY_REPORTS_PATH = STATE_DIR / "weekly_reports.json"
-LATEST_SNAPSHOT_PATH = STATE_DIR / "latest_snapshot.json"
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BTC-Radar/3.0"
 
 
-def fetch_live_prices() -> dict[str, float]:
-    prices: dict[str, float] = {}
-    for sym, pair in (("BTC", "BTCUSDT"), ("ETH", "ETHUSDT")):
-        try:
-            req = urllib.request.Request(
-                f"https://api.binance.com/api/v3/ticker/price?symbol={pair}",
-                headers={"User-Agent": USER_AGENT},
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                prices[sym] = float(data["price"])
-        except Exception:
-            pass
-    # Fallback to latest_snapshot.json if offline
-    if len(prices) < 2 and LATEST_SNAPSHOT_PATH.exists():
-        try:
-            snap = json.loads(LATEST_SNAPSHOT_PATH.read_text(encoding="utf-8"))
-            for sym in ("BTC", "ETH"):
-                if sym not in prices:
-                    px = ((snap.get("assets") or {}).get(sym) or {}).get("spot", {}).get("price")
-                    if not px and sym == "BTC":
-                        px = (snap.get("spot") or {}).get("price")
-                    if px:
-                        prices[sym] = float(px)
-        except Exception:
-            pass
-    return prices
+def fetch_price_at(symbol: str, when: datetime) -> float:
+    """Binance price at the minute `when` falls in: a late run must not score with the current price."""
+    start_ms = int(when.timestamp()) // 60 * 60_000
+    req = urllib.request.Request(
+        f"https://api.binance.com/api/v3/klines?symbol={symbol}USDT&interval=1m&startTime={start_ms}&limit=1",
+        headers={"User-Agent": USER_AGENT},
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return float(json.loads(resp.read().decode("utf-8"))[0][1])
 
 
 def load_learning_log(path: Path = LEARNING_LOG_PATH) -> dict[str, Any]:
@@ -135,7 +118,7 @@ def apply_online_update(
 def evaluate_matured_entries(
     ledger: dict[str, Any],
     weights_store: dict[str, Any],
-    prices: dict[str, float],
+    price_at: Callable[[str, datetime], float],
     now_utc: datetime,
 ) -> dict[str, Any]:
     now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -150,7 +133,7 @@ def evaluate_matured_entries(
             continue
         sym = entry.get("symbol")
         h = entry.get("horizon")
-        if sym not in prices or h not in HORIZON_SPECS:
+        if sym not in ("BTC", "ETH") or h not in HORIZON_SPECS:
             continue
         try:
             due_dt = datetime.fromisoformat(entry["due_at_utc"].replace("Z", "+00:00"))
@@ -159,8 +142,13 @@ def evaluate_matured_entries(
         if now_utc < due_dt:
             continue
 
+        try:
+            actual_px = price_at(sym, due_dt)
+        except Exception as exc:
+            print(f"Chưa lấy được giá lúc đáo hạn ({exc}); các dự đoán còn lại chờ lần chạy sau", file=sys.stderr)
+            break
+
         base_px = float(entry["base_price"])
-        actual_px = float(prices[sym])
         pred_ret = float(entry["predicted_return_pct"])
         actual_ret = ((actual_px / base_px) - 1.0) * 100.0
         err_pct = pred_ret - actual_ret
@@ -231,7 +219,6 @@ def evaluate_matured_entries(
     return {
         "evaluated_at_utc": now_iso,
         "evaluated_at_vn": now_vn,
-        "prices": prices,
         "evaluated_now_count": len(evaluated_now),
         "significant_miss_count": len(significant_misses),
         "needs_postmortem": len(significant_misses) > 0,
@@ -292,8 +279,19 @@ def run_self_test() -> None:
             },
         ],
     }
+    # Binance unreachable -> nothing is scored, the entry waits for the next run
+    def offline(symbol: str, when: datetime) -> float:
+        raise OSError("offline")
+
+    with contextlib.redirect_stderr(io.StringIO()):
+        waiting = evaluate_matured_entries(ledger, weights, offline, now)
+    assert waiting["evaluated_now_count"] == 0 and ledger["entries"][0]["status"] == "pending"
+
     # BTC actually rallied +5% to $63,000 -> significant miss! mean_reversion (+0.9) was right, spot_flow (-0.8) was wrong
-    report = evaluate_matured_entries(ledger, weights, {"BTC": 63000.0, "ETH": 1750.0}, now)
+    # The run is 6h late: score with the price at due time ($63,000), not the price when the job runs ($70,000)
+    due = datetime(2026, 11, 25, 0, 0, tzinfo=timezone.utc)
+    report = evaluate_matured_entries(ledger, weights, lambda symbol, when: 63000.0 if when == due else 70000.0, now)
+    assert ledger["entries"][0]["actual_price"] == 63000.0
     assert report["evaluated_now_count"] == 1
     assert report["needs_postmortem"] is True
     assert report["significant_miss_count"] == 1
@@ -460,12 +458,7 @@ def main() -> int:
         print(json.dumps(weekly, ensure_ascii=False, indent=2))
         return 0
 
-    prices = fetch_live_prices()
-    if not prices:
-        print("Could not obtain BTC/ETH live prices", file=sys.stderr)
-        return 1
-
-    report = evaluate_matured_entries(ledger, weights, prices, now_utc)
+    report = evaluate_matured_entries(ledger, weights, fetch_price_at, now_utc)
 
     save_ledger(ledger)
     if report["evaluated_now_count"] > 0:
