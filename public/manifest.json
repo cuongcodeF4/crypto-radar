@@ -1,7 +1,7 @@
 {
   "name": "Crypto Radar — BTC & ETH",
   "short_name": "Crypto Radar",
-  "description": "BTC & ETH 7-pillar market radar, 6-horizon price forecasts & spot strategy terminal",
+  "description": "Risk light, buy limit and self-scored warnings for BTC & ETH",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#1e243a",

@@ -18,9 +18,6 @@ DEFAULT_SA_PATH = ROOT_DIR / "config" / "service-account.json"
 DEFAULT_TG_PATH = ROOT_DIR / "config" / "telegram.json"
 DEFAULT_SNAPSHOT_PATH = ROOT_DIR / "state" / "latest_snapshot.json"
 DEFAULT_AI_PATH = ROOT_DIR / "state" / "latest_ai.json"
-DEFAULT_LEARNING_PATH = ROOT_DIR / "state" / "learning_log.json"
-DEFAULT_EVAL_PATH = ROOT_DIR / "state" / "eval_report.json"
-DEFAULT_WEEKLY_PATH = ROOT_DIR / "state" / "weekly_reports.json"
 
 SCOPES = [
     "https://www.googleapis.com/auth/datastore",
@@ -122,26 +119,37 @@ def delete_firestore_doc_by_name(full_name: str, token: str) -> None:
         pass
 
 
+LIGHTS = {"RED": ("🔴", "Đèn ĐỎ"), "YELLOW": ("🟡", "Đèn VÀNG"), "GREY": ("⚪", "Đèn XÁM"), "UNKNOWN": ("❔", "Thiếu dữ liệu")}
+
+
+def light_of(snapshot: dict[str, Any], symbol: str) -> dict[str, Any]:
+    return ((snapshot.get("assets") or {}).get(symbol) or {}).get("light") or {}
+
+
+def coin_text(snapshot: dict[str, Any], symbol: str) -> str:
+    """Emoji, coin and price, e.g. "🔴 BTC $60,000 (-3.20%)"."""
+    asset = (snapshot.get("assets") or {}).get(symbol) or {}
+    spot = asset.get("spot") or (snapshot.get("spot") if symbol == "BTC" else None) or {}
+    price, change = spot.get("price"), spot.get("change_24h_pct")
+    text = f"{LIGHTS[light_of(snapshot, symbol).get('level', 'UNKNOWN')][0]} {symbol} " + (f"${price:,.0f}" if isinstance(price, (int, float)) else "N/A")
+    return text + (f" ({change:+.2f}%)" if isinstance(change, (int, float)) else "")
+
+
+def push_title(snapshot: dict[str, Any]) -> str:
+    return f"{coin_text(snapshot, 'BTC')} · {coin_text(snapshot, 'ETH').split(' (')[0]}"
+
+
 def send_fcm_alerts(project_id: str, token: str, snapshot: dict[str, Any]) -> dict[str, int]:
     tokens = list_fcm_tokens(project_id, token)
     if not tokens:
         return {"sent": 0, "pruned": 0, "failed": 0}
 
-    status = snapshot.get("status", "UNKNOWN")
-    rev = snapshot.get("reversal") or {}
-    rev_zone = rev.get("zone")
-    rev_tag = f" | {rev_zone}" if rev_zone and rev_zone not in ("NEUTRAL", "UNKNOWN") else ""
-    price = (snapshot.get("spot") or {}).get("price")
-    chg24 = (snapshot.get("spot") or {}).get("change_24h_pct")
-    price_str = f"${price:,.0f}" if isinstance(price, (int, float)) else "N/A"
-    chg_str = f"{chg24:+.2f}%" if isinstance(chg24, (int, float)) else ""
-
+    level = light_of(snapshot, "BTC").get("level", "UNKNOWN")
     reasons = snapshot.get("notify_reasons") or snapshot.get("flags") or []
     ai_headline = (snapshot.get("ai") or {}).get("headline")
-    body_text = ai_headline or " • ".join(reasons[:2]) or "Có tín hiệu thay đổi trên BTC Radar."
+    body_text = " • ".join(reasons[:2]) or ai_headline or "Có thay đổi trên Crypto Radar."
 
-    emoji = {"GREEN": "🟢", "YELLOW": "🟡", "RED": "🔴"}.get(status, "⚪")
-    title = f"{emoji} BTC Radar [{status}{rev_tag}] {price_str} ({chg_str})"
+    title = push_title(snapshot)
 
     sent = pruned = failed = 0
     fcm_url = f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
@@ -160,7 +168,7 @@ def send_fcm_alerts(project_id: str, token: str, snapshot: dict[str, Any]) -> di
                         "body": body_text[:180],
                         "icon": "/icon-192.png",
                         "badge": "/icon-192.png",
-                        "tag": f"btc-radar-{status}",
+                        "tag": f"btc-radar-{level}",
                         "renotify": True,
                     },
                     "fcm_options": {
@@ -168,8 +176,7 @@ def send_fcm_alerts(project_id: str, token: str, snapshot: dict[str, Any]) -> di
                     },
                 },
                 "data": {
-                    "status": str(status),
-                    "price": str(price or ""),
+                    "status": level,
                     "snapshot_id": str(snapshot.get("id", "")),
                 },
             }
@@ -189,33 +196,22 @@ def send_fcm_alerts(project_id: str, token: str, snapshot: dict[str, Any]) -> di
 
 
 def format_telegram_html(snapshot: dict[str, Any], project_id: str | None = None) -> str:
-    status = snapshot.get("status", "UNKNOWN")
-    emoji = {"GREEN": "🟢", "YELLOW": "🟡", "RED": "🔴"}.get(status, "⚪")
-    rev = snapshot.get("reversal") or {}
-    rev_zone = rev.get("zone")
-    rev_score = rev.get("score")
-    rev_tag = f" | {rev_zone} ({rev_score:+d})" if rev_zone and rev_zone != "UNKNOWN" and isinstance(rev_score, (int, float)) else ""
-
     btc_spot = snapshot.get("spot") or {}
-    eth_asset = (snapshot.get("assets") or {}).get("ETH") or {}
-    eth_spot = eth_asset.get("spot") or {}
     fut = snapshot.get("futures") or {}
     etf = snapshot.get("etf") or {}
     onchain = snapshot.get("onchain") or {}
     macro = snapshot.get("macro") or {}
     fng = snapshot.get("fear_greed") or {}
 
-    price = btc_spot.get("price")
-    chg24 = btc_spot.get("change_24h_pct")
-    price_str = f"${price:,.0f}" if isinstance(price, (int, float)) else "N/A"
-    chg_str = f"{chg24:+.2f}%" if isinstance(chg24, (int, float)) else ""
-
-    lines = [f"<b>{emoji} Crypto Radar [{html.escape(str(status) + rev_tag)}] BTC {price_str} ({chg_str})</b>"]
-    if isinstance(eth_spot.get("price"), (int, float)):
-        eth_st = eth_asset.get("status", "UNKNOWN")
-        eth_chg = eth_spot.get("change_24h_pct")
-        eth_chg_s = f"{eth_chg:+.2f}%" if isinstance(eth_chg, (int, float)) else ""
-        lines.append(f"ETH [{html.escape(str(eth_st))}]: ${eth_spot['price']:,.0f} ({eth_chg_s})")
+    lines = []
+    for sym in ("BTC", "ETH"):
+        light = light_of(snapshot, sym)
+        advice = (((snapshot.get("assets") or {}).get(sym) or {}).get("spot_suggestion") or {}).get("label_vi")
+        lines.append(f"<b>{html.escape(coin_text(snapshot, sym))}</b> · {LIGHTS[light.get('level', 'UNKNOWN')][1]}" + (f": {html.escape(str(advice))}" if advice else ""))
+        if light.get("level") == "RED":
+            rec = light["record"]
+            live = f", từ khi chạy thật {rec['live_hits']}/{rec['live_alerts']}" if rec["live_alerts"] else ""
+            lines.append(f"Đèn đỏ trước đây: {rec['history_hits']}/{rec['history_alerts']} lần giá giảm từ 10% trong 14 ngày{live}. Ngày thường khoảng {rec['base_pct']}%.")
 
     metrics = []
     if btc_spot.get("rsi14d") is not None:
@@ -238,14 +234,6 @@ def format_telegram_html(snapshot: dict[str, Any], project_id: str | None = None
         metrics.append(f"F&amp;G: {fng['value']}")
     if metrics:
         lines.append(" · ".join(metrics))
-
-    fc_h = ((snapshot.get("forecasts") or {}).get("horizons") or {})
-    fc_parts = []
-    for hk in ("12h", "1d", "1w"):
-        if hk in fc_h and isinstance(fc_h[hk].get("target_price"), (int, float)):
-            fc_parts.append(f"{hk}: ${fc_h[hk]['target_price']:,.0f} ({fc_h[hk]['expected_return_pct']:+.1f}%)")
-    if fc_parts:
-        lines.append("Dự đoán BTC: " + " · ".join(fc_parts))
 
     reasons = snapshot.get("notify_reasons") or snapshot.get("flags") or []
     if reasons:
@@ -304,19 +292,25 @@ def run_self_test() -> None:
     assert enc["mapValue"]["fields"]["c"] == {"booleanValue": True}
     assert enc["mapValue"]["fields"]["d"] == {"nullValue": None}
     assert enc["mapValue"]["fields"]["e"]["arrayValue"]["values"][0] == {"stringValue": "x"}
-    msg = format_telegram_html(
-        {
-            "status": "RED",
-            "reversal": {"zone": "CAPITULATION", "score": -65},
-            "spot": {"price": 60000, "change_24h_pct": -3.2, "rsi14d": 22.1, "coinbase_premium_24h_pct": -0.05},
-            "etf": {"flow_5d_usd": -1200000000},
-            "onchain": {"mvrv": 1.13},
-            "notify_reasons": ["A < B & C"],
+    red = {"level": "RED", "record": {"history_hits": 15, "history_alerts": 23, "live_hits": 1, "live_alerts": 2, "base_pct": 29}}
+    snap = {
+        "status": "RED",
+        "spot": {"price": 60000, "change_24h_pct": -3.2, "rsi14d": 22.1, "coinbase_premium_24h_pct": -0.05},
+        "etf": {"flow_5d_usd": -1200000000},
+        "onchain": {"mvrv": 1.13},
+        "notify_reasons": ["A < B & C"],
+        "assets": {
+            "BTC": {"light": red, "spot_suggestion": {"label_vi": "Đừng mua thêm"}},
+            "ETH": {"light": {"level": "GREY"}, "spot": {"price": 1500, "change_24h_pct": 1.0}},
         },
-        "btc-radar-personal",
-    )
+    }
+    msg = format_telegram_html(snap, "btc-radar-personal")
     assert "A &lt; B &amp; C" in msg and "https://btc-radar-personal.web.app" in msg
-    assert "CAPITULATION (-65)" in msg and "ETF 5D: -1200M" in msg and "MVRV: 1.13" in msg
+    assert "🔴" in msg and "Đèn ĐỎ" in msg and "Đừng mua thêm" in msg and "15/23" in msg and "Đèn XÁM" in msg, msg
+    assert "Dự đoán" not in msg and "CAPITULATION" not in msg and "ETF 5D: -1200M" in msg and "MVRV: 1.13" in msg
+    assert push_title(snap) == "🔴 BTC $60,000 (-3.20%) · ⚪ ETH $1,500"
+    old = {"status": "RED", "spot": {"price": 60000}, "assets": {"ETH": {}}}
+    assert push_title(old).startswith("❔ BTC $60,000") and format_telegram_html(old), "snapshots saved before the light existed"
     print("push_firebase.py self-test PASSED")
 
 
@@ -331,12 +325,16 @@ def main() -> int:
     )
     parser.add_argument("--telegram-config", type=Path, default=DEFAULT_TG_PATH)
     parser.add_argument("--force-notify", action="store_true", help="Send FCM & Telegram push even if should_notify is False.")
-    parser.add_argument("--learning-only", action="store_true", help="Push only radar/learning (eval report + postmortem log).")
+    parser.add_argument("--learning-only", action="store_true", help="Retired: does nothing, kept so old automations do not fail.")
     parser.add_argument("--self-test", action="store_true", help="Run offline unit checks.")
     args = parser.parse_args()
 
     if args.self_test:
         run_self_test()
+        return 0
+
+    if args.learning_only:
+        print("Đã ngừng: app tự chấm cảnh báo trong fetch_metrics.py, không còn gì để đẩy riêng.")
         return 0
 
     if not args.service_account.exists():
@@ -345,20 +343,6 @@ def main() -> int:
             "Xem README.md để tải Service Account JSON từ Firebase Console.",
             file=sys.stderr,
         )
-        return 0
-
-    if args.learning_only:
-        token, project_id = get_access_token(args.service_account)
-        learning_payload: dict[str, Any] = {}
-        if DEFAULT_EVAL_PATH.exists():
-            learning_payload["eval_report"] = json.loads(DEFAULT_EVAL_PATH.read_text(encoding="utf-8"))
-        if DEFAULT_LEARNING_PATH.exists():
-            learning_payload["learning_log"] = json.loads(DEFAULT_LEARNING_PATH.read_text(encoding="utf-8"))
-        if DEFAULT_WEEKLY_PATH.exists():
-            learning_payload["weekly_reports"] = json.loads(DEFAULT_WEEKLY_PATH.read_text(encoding="utf-8"))
-        if learning_payload:
-            write_firestore_doc(project_id, token, "radar/learning", learning_payload)
-        print(json.dumps({"ok": True, "project_id": project_id, "pushed": "radar/learning"}, ensure_ascii=False))
         return 0
 
     if not args.snapshot.exists():
@@ -372,7 +356,7 @@ def main() -> int:
             snapshot["ai"] = ai_data
             if ai_data.get("urgent_alert") and not snapshot.get("should_notify"):
                 snapshot["should_notify"] = True
-                snapshot.setdefault("notify_reasons", []).append("AI urgent alert")
+                snapshot.setdefault("notify_reasons", []).append(f"Tin khẩn: {ai_data.get('headline') or 'xem trong app'}")
             # Persist merged snapshot locally
             args.snapshot.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception as exc:
@@ -381,20 +365,6 @@ def main() -> int:
     token, project_id = get_access_token(args.service_account)
     write_firestore_doc(project_id, token, "radar/latest", snapshot)
     write_firestore_doc(project_id, token, f"snapshots/{snapshot['id']}", snapshot)
-    if DEFAULT_LEARNING_PATH.exists() or DEFAULT_EVAL_PATH.exists() or DEFAULT_WEEKLY_PATH.exists():
-        learning_payload = {}
-        for key, path in (
-            ("eval_report", DEFAULT_EVAL_PATH),
-            ("learning_log", DEFAULT_LEARNING_PATH),
-            ("weekly_reports", DEFAULT_WEEKLY_PATH),
-        ):
-            if path.exists():
-                try:
-                    learning_payload[key] = json.loads(path.read_text(encoding="utf-8"))
-                except Exception:
-                    pass
-        if learning_payload:
-            write_firestore_doc(project_id, token, "radar/learning", learning_payload)
 
     fcm_stats = {"sent": 0, "pruned": 0, "failed": 0}
     tg_stats: dict[str, Any] = {"sent": False, "skipped": True}

@@ -1,10 +1,19 @@
-# BTC Early-Warning Radar
+# Crypto Radar
 
-Radar theo dõi thị trường Bitcoin mỗi **1 giờ** theo **2 trục độc lập** (Trend/Risk `GREEN/YELLOW/RED` trên **7 trụ cột**: Cycle, Multi-Ex Derivatives & Options, ETF & Liquidity, US Macro & Credit, Equities & Divergence, Spot Flow, On-Chain & Miners + trục **Stretch/Reversal** `CAPITULATION ↔ EUPHORIA`), chạy bằng **Antigravity Scheduled Automation**, lưu lịch sử trên **Firebase Firestore**, bắn **FCM/Telegram Alert** miễn phí (Spark Plan $0), và hiển thị qua **Firebase Hosting PWA**.
+Đèn cảnh báo rủi ro cho BTC và ETH, dành cho người không chuyên. App **không dự báo giá**.
+
+- **Đèn đỏ:** từ 2 trong 5 dấu hiệu nguy hiểm cùng bật (giữ 7 ngày). Khuyên đừng mua thêm.
+- **Đèn vàng:** lời nhắc đừng mua đuổi. Chưa chứng minh được là báo trước giá giảm.
+- **Đèn xám:** không có cảnh báo, không có nghĩa là an toàn.
+- **Sổ điểm:** mỗi lần đèn sáng được ghi vào `state/alerts.json`, sau 14 ngày app tự chấm giá có giảm từ 10% không. Đèn đỏ không còn đúng hơn ngày thường đủ rõ (ít nhất 1,3 lần) thì tự hạ xuống vàng.
+- **Giới hạn tiền mua:** mỗi lần tối đa 10% vốn, cách nhau 7 ngày, không quá 30% trong 30 ngày.
+
+Collector chạy bằng **Antigravity Scheduled Automation**, lưu trên **Firebase Firestore**, báo qua **FCM/Telegram** (Spark Plan $0), hiển thị qua **Firebase Hosting PWA**. Bằng chứng và giới hạn: [`docs/DE-XUAT-CAI-TIEN.md`](docs/DE-XUAT-CAI-TIEN.md).
 
 ## Cấu trúc thư mục
 
 - `collector/fetch_metrics.py` — Script Python thuần (0 thư viện ngoài) lấy dữ liệu Binance Spot/Futures, Coinbase Premium, Bybit/OKX, Deribit Options/Futures, Farside Spot ETF, DeFiLlama (USDT/USDC), CoinMetrics/BGeometrics On-chain, Blockchain.info Hashrate, Alternative.me, Yahoo Finance & FRED (kèm `state/slow_cache.json` cho nguồn chậm); chấm điểm 2 trục và cờ kích hoạt AI / thông báo.
+- `collector/risk_light.py` — Quy tắc đèn, sổ ghi cảnh báo và cách tự chấm điểm.
 - `collector/push_firebase.py` — Đẩy snapshot lên Firestore (`radar/latest`, `snapshots/{id}`) và gọi thẳng FCM HTTP v1 API bằng Service Account JSON (không cần Cloud Functions / Blaze plan).
 - `public/` — Giao diện Mobile-first PWA (`index.html`, `app.js`, `styles.css`, `manifest.json`, `sw.js`, `firebase-messaging-sw.js`).
 - `firestore.rules` — Chặn mọi truy cập ngoài tài khoản Gmail chủ sở hữu.
@@ -47,4 +56,6 @@ C:\Users\cuong\AppData\Local\Programs\Python\Python312\python.exe d:\Code\btc-ra
 ```
 Sau đó mở **Automations Dashboard** trong Antigravity để bật **`BTC Radar Hourly Monitor`**.
 
-Xem đầy đủ prompt của 3 task automation và ví dụ kết quả trả ra tại [`docs/AUTOMATIONS.md`](docs/AUTOMATIONS.md).
+Chỉ cần task `btc-radar-hourly`. Hai task chấm dự báo và kiểm toán tuần đã ngừng, hãy tắt đi.
+
+Xem prompt automation và ví dụ kết quả trả ra tại [`docs/AUTOMATIONS.md`](docs/AUTOMATIONS.md).

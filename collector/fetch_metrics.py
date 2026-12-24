@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic BTC & ETH v3 early-warning, cycle-positioning & 6-horizon forecast collector (stdlib only)."""
+"""Deterministic BTC & ETH v3 risk collector: pillars, risk light and self-scored alerts (stdlib only)."""
 
 from __future__ import annotations
 
@@ -16,28 +16,41 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from forecast_engine import (
-    CB_PREMIUM,
-    LEARNING_LOG_PATH,
-    TZ_VN,
-    generate_forecasts,
-    load_ledger,
-    load_weights,
-    record_forecasts_if_due,
-    save_ledger,
-    summarize_accuracy,
+from risk_light import (
+    RED_HOLD_DAYS,
+    SIGNAL_SHORT,
+    danger_signals,
+    iso,
+    live_count,
+    load_alert_log,
+    log_alert,
+    new_log,
+    parse_iso,
+    pick_level,
+    red_record,
+    save_alert_log,
+    score_due,
 )
 
+TZ_VN = timezone(timedelta(hours=7))
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STATE_DIR = ROOT_DIR / "state"
 LATEST_SNAPSHOT_PATH = STATE_DIR / "latest_snapshot.json"
 LATEST_AI_PATH = STATE_DIR / "latest_ai.json"
 SLOW_CACHE_PATH = STATE_DIR / "slow_cache.json"
 
+# USDT-adjusted Coinbase premium (24h average, %): about the 2.5th / 10th / 90th percentile of 2024-2026.
+# These mark an unusual reading, not a proven signal: on that history the premium gave no early drop warning.
+CB_PREMIUM: dict[str, dict[str, float]] = {
+    "BTC": {"strong_sell": -0.018, "sell": -0.008, "buy": 0.012},
+    "ETH": {"strong_sell": -0.013, "sell": -0.006, "buy": 0.009},
+}
+
 # Same limits as public/buy-guard.js (tests/buy-guard.test.mjs checks that they match)
 BUY_LIMIT_VI = "tối đa 10% vốn mỗi lần, cách nhau ít nhất 7 ngày, không quá 30% vốn trong 30 ngày"
 BUY_LIMIT_EN = "at most 10% of capital per buy, at least 7 days apart, no more than 30% in 30 days"
 MAX_SOPR_AGE_DAYS = 2
+MAX_SIGNAL_AGE_DAYS = 7  # a long weekend is about 5 days without a new ETF figure
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BTC-Radar/3.0"
 BROWSER_UA = (
@@ -346,6 +359,15 @@ def fetch_asset_spot_flows(symbol: str, errors: list[str]) -> dict[str, Any]:
     return out
 
 
+def fetch_price_range(symbol: str, start: datetime, end: datetime) -> tuple[float, float]:
+    """Lowest and highest hourly Binance price between two moments."""
+    ms = [int(t.timestamp() * 1000) for t in (start, end)]
+    rows = fetch_json(f"https://api.binance.com/api/v3/klines?symbol={symbol}USDT&interval=1h&startTime={ms[0]}&endTime={ms[1]}&limit=1000")
+    if len(rows) < 0.95 * (end - start).total_seconds() / 3600:
+        raise RuntimeError(f"thiếu nến giá ({len(rows)})")
+    return min(float(k[3]) for k in rows), max(float(k[2]) for k in rows)
+
+
 def fetch_crypto_internals(errors: list[str]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     try:
@@ -480,6 +502,14 @@ def compute_deribit_derivatives(symbol: str, now_utc: datetime, errors: list[str
     return out
 
 
+def latest_long_short(series: str, pair: str, fetch: Callable[[str], Any]) -> tuple[float | None, float | None]:
+    """(ratio, % of long accounts or positions), about 5 minutes old. The 1d series is frozen at 00:00 UTC."""
+    rows = fetch(f"https://fapi.binance.com/futures/data/{series}?symbol={pair}&period=5m&limit=1")
+    if not rows:
+        return None, None
+    return float(rows[-1]["longShortRatio"]), rnd(float(rows[-1]["longAccount"]) * 100.0, 1)
+
+
 def fetch_asset_derivatives(symbol: str, now_utc: datetime, errors: list[str]) -> dict[str, Any]:
     pair = f"{symbol}USDT"
     okx_id = f"{symbol}-USDT-SWAP"
@@ -492,8 +522,8 @@ def fetch_asset_derivatives(symbol: str, now_utc: datetime, errors: list[str]) -
         oi = fetch_json(f"https://fapi.binance.com/fapi/v1/openInterest?symbol={pair}")
         prem = fetch_json(f"https://fapi.binance.com/fapi/v1/premiumIndex?symbol={pair}")
         oi_hist = fetch_json(f"https://fapi.binance.com/futures/data/openInterestHist?symbol={pair}&period=1d&limit=8")
-        retail_ls = fetch_json(f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol={pair}&period=1d&limit=2")
-        top_ls = fetch_json(f"https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol={pair}&period=1d&limit=2")
+        ret_ratio, ret_long_pct = latest_long_short("globalLongShortAccountRatio", pair, fetch_json)
+        top_ratio, top_long_pct = latest_long_short("topLongShortPositionRatio", pair, fetch_json)
         taker_ls = fetch_json(f"https://fapi.binance.com/futures/data/takerlongshortRatio?symbol={pair}&period=1d&limit=2")
 
         oi_coin = float(oi["openInterest"])
@@ -515,11 +545,7 @@ def fetch_asset_derivatives(symbol: str, now_utc: datetime, errors: list[str]) -
             oi_7d_now += bn_now
             oi_7d_ago += bn_old
 
-        retail_latest = retail_ls[-1] if retail_ls else {}
-        top_latest = top_ls[-1] if top_ls else {}
         taker_latest = taker_ls[-1] if taker_ls else {}
-        ret_ratio = float(retail_latest["longShortRatio"]) if "longShortRatio" in retail_latest else None
-        top_ratio = float(top_latest["longShortRatio"]) if "longShortRatio" in top_latest else None
         ls_div = (ret_ratio - top_ratio) if (ret_ratio is not None and top_ratio is not None) else None
 
         out.update(
@@ -534,9 +560,9 @@ def fetch_asset_derivatives(symbol: str, now_utc: datetime, errors: list[str]) -
                 "funding_rate_8h_pct": rnd(funding_8h, 4),
                 "funding_rate_ann_pct": rnd(funding_ann, 2),
                 "retail_ls_ratio": rnd(ret_ratio, 2),
-                "retail_long_pct": rnd(float(retail_latest["longAccount"]) * 100.0, 1) if "longAccount" in retail_latest else None,
+                "retail_long_pct": ret_long_pct,
                 "top_ls_ratio": rnd(top_ratio, 2),
-                "top_long_pct": rnd(float(top_latest["longAccount"]) * 100.0, 1) if "longAccount" in top_latest else None,
+                "top_long_pct": top_long_pct,
                 "ls_divergence": rnd(ls_div, 2),
                 "futures_taker_ratio_1d": rnd(float(taker_latest["buySellRatio"]), 3) if "buySellRatio" in taker_latest else None,
             }
@@ -1284,7 +1310,7 @@ def score_asset(
     }
 
 
-def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str, Any]) -> dict[str, Any]:
+def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str, Any], light: str = "GREY") -> dict[str, Any]:
     """Deterministic bilingual Spot guidance for a lay buyer: a brake on impulsive buys, never a sell order or a bottom call."""
     is_eth = symbol == "ETH"
     cb = CB_PREMIUM[symbol]
@@ -1381,7 +1407,7 @@ def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str
         }
 
     # 3b. Incomplete data -> no buy advice from pillars we could not read
-    if status == "UNKNOWN":
+    if light != "RED" and "UNKNOWN" in (status, light):
         return {
             "action_code": "WAIT_DATA",
             "tone": "caution",
@@ -1418,8 +1444,8 @@ def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str
             "watch_en": "Wait for the heavy selling signs above to stop.",
         }
 
-    # 5. RED -> do not add, however cheap it looks
-    if status == "RED":
+    # 5. Red light or bad trend -> do not add, however cheap it looks
+    if light == "RED" or status == "RED":
         r_ls = fut.get("retail_ls_ratio")
         bb_w = spot.get("bb_width_20d_pct")
         extra_vi = []
@@ -1435,20 +1461,20 @@ def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str
         return {
             "action_code": "DEFENSIVE_TRIM",
             "tone": "caution",
-            "label_vi": "Rủi ro cao — Đừng mua thêm",
-            "label_en": "High Risk — Do Not Add",
+            "label_vi": "Vừa có nhiều dấu hiệu nguy hiểm — Đừng mua thêm" if light == "RED" else "Xu hướng xấu — Đừng mua thêm",
+            "label_en": "Several Recent Danger Signs — Do Not Add" if light == "RED" else "Bad Trend — Do Not Add",
             "allocation_vi": "Ngừng mua mới cho tới khi rủi ro giảm. Đây không phải lệnh bán.",
             "allocation_en": "Stop new buys until risk eases. This is not a sell order.",
-            "rationale_vi": f"Trạng thái chung của {symbol} đang RED (Stretch {rev_score:+d}){tail_vi}.",
-            "rationale_en": f"The overall {symbol} status is RED (Stretch {rev_score:+d}){tail_en}.",
-            "watch_vi": "Chờ trạng thái hết RED.",
-            "watch_en": "Wait for the status to leave RED.",
+            "rationale_vi": f"Xu hướng chung của {symbol}: {status} (Stretch {rev_score:+d}){tail_vi}.",
+            "rationale_en": f"Overall {symbol} trend: {status} (Stretch {rev_score:+d}){tail_en}.",
+            "watch_vi": "Chờ các dấu hiệu trên hết đi.",
+            "watch_en": "Wait for these signs to clear.",
         }
 
     # 6. Deep drop with unusual buying -> small buys only
     us_absorbing = (cb_24h is not None and cb_24h >= cb["buy"]) and (cvd_24h is None or cvd_24h > 0)
     flow_confirm = (etf_1d is not None and etf_1d >= 0) or (etf_5d is not None and etf_5d >= 0) or hr_state == "RECOVERY"
-    if bottom_zone and us_absorbing and flow_confirm:
+    if light == "GREY" and bottom_zone and us_absorbing and flow_confirm:
         return {
             "action_code": "HEAVY_ACCUMULATE",
             "tone": "strong_buy",
@@ -1463,7 +1489,7 @@ def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str
         }
 
     # 7. Deep drop without heavy selling, or a dip in a healthy market -> small buys only
-    if bottom_zone or (status == "GREEN" and not dump_vi and rsi14d is not None and rsi14d <= 50 and (cb_24h is None or cb_24h > cb["sell"])):
+    if light == "GREY" and (bottom_zone or (status == "GREEN" and not dump_vi and rsi14d is not None and rsi14d <= 50 and (cb_24h is None or cb_24h > cb["sell"]))):
         return {
             "action_code": "DCA_BUY",
             "tone": "buy",
@@ -1478,7 +1504,7 @@ def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str
         }
 
     # 8. Default -> nothing to do, but say so when something is off
-    warned = status != "GREEN" or bool(dump_vi)
+    warned = light == "YELLOW" or bool(dump_vi)
     return {
         "action_code": "HOLD_TREND",
         "tone": "caution" if warned else "hold",
@@ -1491,6 +1517,58 @@ def compute_spot_suggestion(symbol: str, asset: dict[str, Any], shared: dict[str
         "watch_vi": "App sẽ báo khi trạng thái thay đổi.",
         "watch_en": "The app will alert you when the status changes.",
     }
+
+
+def fresh(source: dict[str, Any], date_key: str, date_format: str, now_utc: datetime) -> dict[str, Any]:
+    """Drop figures whose own date is too old: after a long outage the cache still returns the last good value."""
+    text = source.get(date_key)
+    if text and (now_utc.date() - datetime.strptime(text, date_format).date()).days > MAX_SIGNAL_AGE_DAYS:
+        return {}
+    return source
+
+
+def apply_light(
+    symbol: str,
+    asset: dict[str, Any],
+    shared: dict[str, Any],
+    log: dict[str, Any],
+    prev_light: dict[str, Any] | None,
+    now_utc: datetime,
+) -> None:
+    """One verdict per coin: sets asset["light"] and advice that cannot contradict it, and logs it for scoring."""
+    spot = asset["spot"]
+    etf = fresh(asset["etf"], "last_date", "%d %b %Y", now_utc)
+    onchain = fresh(asset["onchain"], "mvrv_cm_date", "%Y-%m-%d", now_utc)
+    signals = danger_signals(symbol, spot, asset["futures"], shared["stablecoins"], etf, onchain)
+    on = [k for k, v in signals.items() if v]
+    if len(on) >= 2:
+        log["last_two_signals"][symbol] = {"at_utc": iso(now_utc), "signals": on}
+    last = log["last_two_signals"].get(symbol)
+    red_recently = last is not None and now_utc - parse_iso(last["at_utc"]) < timedelta(days=RED_HOLD_DAYS)
+    record = red_record(log, symbol)
+
+    raw = pick_level(signals, red_recently, (spot.get("change_7d_pct") or 0.0) >= 8.0)
+    demoted = raw == "RED" and not record["trusted"]
+    level = "YELLOW" if demoted else raw
+    sug = compute_spot_suggestion(symbol, asset, shared, level)
+    if level != "RED" and sug["action_code"] == "WAIT_DATA":
+        level = "UNKNOWN"
+    elif level == "GREY" and sug["tone"] in ("wait", "caution", "sell"):
+        level = "YELLOW"
+
+    prev_light = prev_light or {}
+    asset["spot_suggestion"] = sug
+    asset["light"] = {
+        "level": level,
+        "known_level": prev_light.get("known_level") if level == "UNKNOWN" else level,
+        "since_utc": prev_light.get("since_utc") if prev_light.get("level") == level else iso(now_utc),
+        "held_from_utc": last["at_utc"] if raw == "RED" and len(on) < 2 else None,
+        "demoted": demoted,
+        "signals": signals,
+        "record": record,
+        "live": {lv: list(live_count(log, symbol, lv)) for lv in ("RED", "YELLOW", "GREY")},
+    }
+    log_alert(log, symbol, "RED" if raw == "RED" else level, spot.get("price"), last["signals"] if raw == "RED" else on, now_utc)
 
 
 def last_known_status(prev_asset: dict[str, Any]) -> str | None:
@@ -1511,6 +1589,7 @@ def detect_triggers(
 ) -> dict[str, Any]:
     deep_reasons: list[str] = []
     notify_reasons: list[str] = []
+    light_reasons: list[str] = []
 
     if prev is None:
         deep_reasons.append("initial_snapshot")
@@ -1522,9 +1601,18 @@ def detect_triggers(
         ):
             p_st = last_known_status(prev_asset)
             if p_st and "UNKNOWN" not in (p_st, cur_sc["status"]) and p_st != cur_sc["status"]:
-                msg = f"{sym} đổi trạng thái {p_st} → {cur_sc['status']}"
-                deep_reasons.append(msg)
-                notify_reasons.append(msg)
+                deep_reasons.append(f"{sym} đổi xu hướng {p_st} → {cur_sc['status']}")
+
+            light = cur_sc.get("light") or {}
+            was_red = (prev_asset.get("light") or {}).get("known_level") == "RED"
+            if light.get("level") == "RED" and not was_red:
+                rec = light["record"]
+                on = ", ".join(SIGNAL_SHORT[k] for k, v in light["signals"].items() if v)
+                light_reasons.append(f"🔴 {sym} ĐÈN ĐỎ, đừng mua thêm: {on} (trước đây đúng {rec['history_hits']}/{rec['history_alerts']})")
+            elif was_red and light.get("demoted"):
+                light_reasons.append(f"{sym}: đèn đỏ hạ xuống vàng vì gần đây báo sai nhiều. Dấu hiệu nguy hiểm vẫn còn")
+            elif was_red and light.get("level") in ("YELLOW", "GREY"):
+                light_reasons.append(f"{sym} đã hết đèn đỏ. Không có nghĩa là an toàn để mua mạnh")
 
             p_zone = (prev_asset.get("reversal") or {}).get("zone")
             c_zone = cur_sc["reversal"]["zone"]
@@ -1586,8 +1674,8 @@ def detect_triggers(
     if qqq_1d is not None and qqq_1d <= -2.0 and "QQQ" not in " ".join(deep_reasons):
         deep_reasons.append(f"QQQ giảm mạnh ({qqq_1d:+.2f}%)")
 
-    deep_reasons = list(dict.fromkeys(deep_reasons))
-    notify_reasons = list(dict.fromkeys(notify_reasons))
+    deep_reasons = list(dict.fromkeys(light_reasons + deep_reasons))
+    notify_reasons = list(dict.fromkeys(light_reasons + notify_reasons))
     if btc_spot.get("price") is None:
         deep_reasons = []
         notify_reasons = []
@@ -1661,45 +1749,19 @@ def collect_snapshot(force_refresh: bool = False) -> dict[str, Any]:
     btc_bundle = {**btc_scored, "spot": btc_spot, "futures": btc_fut, "etf": btc_etf, "onchain": btc_oc}
     eth_bundle = {**eth_scored, "spot": eth_spot, "futures": eth_fut, "etf": eth_etf, "onchain": eth_oc}
 
-    # Multi-horizon 6-timeframe forecasts & self-learning ledger
-    weights = load_weights()
-    ledger = load_ledger()
-    btc_acc = summarize_accuracy(ledger, "BTC")
-    eth_acc = summarize_accuracy(ledger, "ETH")
-    btc_fc = generate_forecasts("BTC", btc_bundle, shared, weights, btc_acc, now_utc)
-    eth_fc = generate_forecasts("ETH", eth_bundle, shared, weights, eth_acc, now_utc)
-
-    added_btc = record_forecasts_if_due(ledger, "BTC", btc_fc, now_utc)
-    added_eth = record_forecasts_if_due(ledger, "ETH", eth_fc, now_utc)
-    if added_btc or added_eth:
-        save_ledger(ledger)
-        btc_acc = summarize_accuracy(ledger, "BTC")
-        eth_acc = summarize_accuracy(ledger, "ETH")
-
-    btc_bundle["forecasts"] = btc_fc
-    btc_bundle["accuracy"] = btc_acc
-    btc_bundle["spot_suggestion"] = compute_spot_suggestion("BTC", btc_bundle, shared)
-    eth_bundle["forecasts"] = eth_fc
-    eth_bundle["accuracy"] = eth_acc
-    eth_bundle["spot_suggestion"] = compute_spot_suggestion("ETH", eth_bundle, shared)
-
-    learning_log = load_json_if_exists(LEARNING_LOG_PATH) or {"calibrations": [], "postmortems": []}
-    learning_summary = {
-        "model_version": weights.get("model_version", "v3.1"),
-        "total_weight_updates": weights.get("total_updates", 0),
-        "last_calibrated_utc": weights.get("updated_at_utc"),
-        "recent_postmortems": (learning_log.get("postmortems") or [])[-5:][::-1],
-    }
-
     prev = load_json_if_exists(LATEST_SNAPSHOT_PATH)
     last_ai = load_json_if_exists(LATEST_AI_PATH)
+    alert_log = load_alert_log(errors)
+    score_due(alert_log, now_utc, fetch_price_range, errors)
     for sym, bundle in (("BTC", btc_bundle), ("ETH", eth_bundle)):
         prev_asset = ((prev or {}).get("assets") or {}).get(sym) or {}
         bundle["last_known_status"] = last_known_status(prev_asset) if bundle["status"] == "UNKNOWN" else bundle["status"]
-    triggers = detect_triggers(btc_scored, eth_scored, btc_spot, eth_spot, btc_fut, macro, prev, last_ai, now_utc)
+        apply_light(sym, bundle, shared, alert_log, prev_asset.get("light"), now_utc)
+    save_alert_log(alert_log)
+    triggers = detect_triggers(btc_bundle, eth_bundle, btc_spot, eth_spot, btc_fut, macro, prev, last_ai, now_utc)
 
     snapshot: dict[str, Any] = {
-        "schema_version": 3,
+        "schema_version": 4,
         "id": now_utc.strftime("%Y%m%dT%H%M%SZ"),
         "timestamp_utc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "timestamp_vn": now_vn.strftime("%Y-%m-%d %H:%M GMT+7"),
@@ -1716,9 +1778,7 @@ def collect_snapshot(force_refresh: bool = False) -> dict[str, Any]:
         "onchain": btc_oc,
         "fear_greed": fng,
         "macro": macro,
-        "forecasts": btc_fc,
-        "accuracy": btc_acc,
-        "learning": learning_summary,
+        "alert_log": alert_log["alerts"][-40:],
         "assets": {
             "BTC": btc_bundle,
             "ETH": eth_bundle,
@@ -1790,11 +1850,19 @@ def run_self_test() -> None:
     assert kept["realized_price"] == 50000.0 and kept["mvrv_cm_date"] == "2026-12-22" and kept["hash_ribbons_state"] == "RECOVERY", kept
     assert len(cache_errors) == 1 and "realized_price" in cache_errors[0], cache_errors
 
+    # Binance daily ratios are frozen at 00:00 UTC, up to 24h old: Long/Short must come from the 5-minute series
+    def fake_ratio(url: str) -> Any:
+        fresh_series = "period=5m" in url
+        return [{"longShortRatio": "1.38" if fresh_series else "2.50", "longAccount": "0.58" if fresh_series else "0.714"}]
+
+    assert latest_long_short("globalLongShortAccountRatio", "BTCUSDT", fake_ratio) == (1.38, 58.0)
+    assert latest_long_short("topLongShortPositionRatio", "BTCUSDT", lambda url: []) == (None, None)
+
     # FRED Net Liquidity units
     nl = compute_us_net_liquidity_billions([("2026-11-18", 7000000.0)], [("2026-11-18", 800000.0)], [("2026-11-18", 200.0)])
     assert nl["us_net_liq_b"] == 6000.0
 
-    # Dual-axis BTC + ETH scoring + 6-horizon forecasts
+    # Dual-axis BTC + ETH scoring
     now = datetime(2026, 11, 24, 6, 0, tzinfo=timezone.utc)
     empty = score_asset("BTC", {}, {}, {}, {}, {}, {}, {})
     assert empty["status"] == "UNKNOWN" and empty["reversal"]["zone"] == "UNKNOWN"
@@ -1812,19 +1880,6 @@ def run_self_test() -> None:
     assert eth_sc["status"] == "RED" and eth_sc["reversal"]["zone"] == "CAPITULATION"
     assert eth_sc["pillars"]["equities"] == "YELLOW"
     assert eth_sc["pillars"]["onchain"] == "RED"
-
-    w = load_weights(Path("__nonexistent_test_weights.json"))
-    fc = generate_forecasts(
-        "ETH",
-        {**eth_sc, "spot": {"price": 1700.0, "ma200d": 2400.0, "coinbase_premium_24h_pct": -0.1, "rv30d_ann_pct": 68.0}, "futures": {"dvol": 70.0}, "etf": {"flow_5d_usd": -320e6}, "onchain": {"mvrv": 0.85}},
-        {"stablecoins": {"change_30d_usd": -15e9}, "macro": {"us10y": {"value": 4.9}, "qqq": {"change_5d_pct": 1.0}}},
-        w,
-        None,
-        now,
-    )
-    assert set(fc["horizons"].keys()) == {"12h", "1d", "3d", "1w", "1m", "1q"}
-    for h, hd in fc["horizons"].items():
-        assert hd["low_price"] < hd["target_price"] < hd["high_price"], f"Invalid band for {h}: {hd}"
 
     # Coinbase Premium: same USD price on both venues reads ~0 even when USDT trades below $1
     hrs = [1_800_000_000 + i * 3600 for i in range(24)]
@@ -1859,10 +1914,9 @@ def run_self_test() -> None:
         prev_snap = {"assets": {"BTC": {"spot": ok_spot, **prev_asset}}}
         return detect_triggers(cur, healthy, {**ok_spot, "price": price}, {}, {}, {}, prev_snap, None, now)["notify_reasons"]
 
-    assert alerts(healthy, stressed) == ["BTC đổi trạng thái RED → GREEN"]
+    assert alerts(healthy, stressed) == [], "a pillar status change is not an alert"
     assert alerts(outage, stressed) == []
     assert alerts(stressed, {**outage, "last_known_status": "RED"}) == []
-    assert alerts(healthy, {**outage, "last_known_status": "RED"}) == ["BTC đổi trạng thái RED → GREEN"]
     assert len(alerts(outage, stressed, price=57000.0)) == 1, "price alerts must survive an outage"
     s_out = compute_spot_suggestion("BTC", {**outage, "reversal": {"zone": "OVERSOLD", "score": -40}, "spot": ok_spot}, {})
     assert s_out["action_code"] == "WAIT_DATA", s_out
@@ -1915,12 +1969,83 @@ def run_self_test() -> None:
     # Texts match the state they describe
     s_hotdrop = compute_spot_suggestion("BTC", {"status": "YELLOW", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"change_24h_pct": -8.0, "change_7d_pct": -12.0}, "futures": {"agg_funding_8h_pct": 0.036}}, {})
     assert s_hotdrop["action_code"] == "DCA_SELL" and "tăng" not in s_hotdrop["allocation_vi"] and "đuổi" not in s_hotdrop["label_vi"], s_hotdrop
-    s_warn = compute_spot_suggestion("BTC", {"status": "YELLOW", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"rsi14d": 55}}, {})
+    s_mixed = compute_spot_suggestion("BTC", {"status": "YELLOW", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"rsi14d": 55}}, {})
+    assert s_mixed["tone"] == "hold" and "YELLOW" in s_mixed["rationale_vi"], "a mixed trend alone must not light a warning on most days"
+    s_warn = compute_spot_suggestion("BTC", {"status": "GREEN", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"rsi14d": 55}}, {}, "YELLOW")
     s_calm = compute_spot_suggestion("BTC", {"status": "GREEN", "reversal": {"zone": "NEUTRAL", "score": 0}, "spot": {"rsi14d": 55}}, {})
     assert s_warn["tone"] == "caution" and "cảnh báo" in s_warn["label_vi"].lower(), s_warn
     assert s_calm["tone"] == "hold" and "Không có tín hiệu" in s_calm["label_vi"], s_calm
     panic = {**healthy, "reversal": {"zone": "CAPITULATION", "score": -60, "signals": []}}
     assert "đảo chiều" not in " ".join(alerts(panic, {**healthy, "reversal": {"zone": "OVERSOLD"}})), "a deeper fall is not a reversal"
+
+    # Light: one verdict per coin that the advice can never contradict
+    def light_of(changes: dict[str, Any], log: dict[str, Any], when: datetime = now, prev_light: dict[str, Any] | None = None) -> dict[str, Any]:
+        bundle = {**healthy, "spot": {**ok_spot, "spot_vol_ratio": 1.0, "mayer_multiple": 1.1, "rsi14d": 55}, "futures": ok_fut, "etf": {"flow_5d_usd": 1e8}, "onchain": ok_oc}
+        for k, v in changes.items():
+            if k == "stbl":
+                continue
+            bundle[k] = {**bundle[k], **v} if isinstance(v, dict) else v
+        apply_light("BTC", bundle, {"stablecoins": changes.get("stbl", ok_stbl), "fear_greed": {}, "macro": ok_macro}, log, prev_light, when)
+        return bundle
+
+    drain = {"etf": {"flow_5d_usd": -2e9}, "stbl": {"change_7d_usd": -3e9, "change_30d_usd": -1e9}}
+    log = new_log()
+    calm = light_of({}, log)
+    assert calm["light"]["level"] == "GREY" and calm["spot_suggestion"]["action_code"] == "HOLD_TREND" and calm["spot_suggestion"]["tone"] == "hold"
+    red = light_of(drain, log)
+    assert red["light"]["level"] == "RED" and red["spot_suggestion"]["tone"] in ("wait", "caution"), red["light"]
+    assert [e["level"] for e in log["alerts"]] == ["GREY", "RED"] and log["alerts"][1]["signals"] == ["etf_outflow", "stablecoin_outflow"]
+    held = light_of({}, log, now + timedelta(days=6), red["light"])
+    assert held["light"]["level"] == "RED" and held["light"]["since_utc"] == red["light"]["since_utc"]
+    assert held["light"]["held_from_utc"] == iso(now) and red["light"]["held_from_utc"] is None, "the user must see why RED is still on"
+    later = json.loads(json.dumps(log))
+    light_of(drain, later, now + timedelta(days=9))
+    light_of({}, later, now + timedelta(days=15))
+    assert later["alerts"][-1]["level"] == "RED" and later["alerts"][-1]["signals"] == ["etf_outflow", "stablecoin_outflow"], "a held RED is logged with the signals behind it"
+    # A figure from a source that has been down for days is no data, not a signal
+    stale = light_of({**drain, "etf": {"flow_5d_usd": -2e9, "last_date": (now - timedelta(days=9)).strftime("%d %b %Y")}}, new_log())
+    assert stale["light"]["signals"]["etf_outflow"] is None and stale["light"]["level"] == "UNKNOWN", stale["light"]
+    weekend = light_of({**drain, "etf": {"flow_5d_usd": -2e9, "last_date": (now - timedelta(days=5)).strftime("%d %b %Y")}}, new_log())
+    assert weekend["light"]["level"] == "RED", "a long weekend is normal"
+    old_mvrv = light_of({"onchain": {"mvrv": 3.2, "mvrv_cm_date": (now - timedelta(days=9)).strftime("%Y-%m-%d")}}, new_log())
+    assert old_mvrv["light"]["signals"]["cycle_top"] is None
+    assert light_of({}, log, now + timedelta(days=8), held["light"])["light"]["level"] == "GREY"
+    # Every zone and status: RED or YELLOW never sits next to "nothing to do" or a buy text under RED
+    for st in ("GREEN", "YELLOW", "RED", "UNKNOWN"):
+        for zone, score in (("CAPITULATION", -70), ("OVERSOLD", -40), ("NEUTRAL", 0), ("OVERHEATED", 40), ("EUPHORIA", 70)):
+            for extra in ({}, drain, {"etf": {"flow_5d_usd": -2e9}}, {"spot": {"change_7d_pct": 9.0}}, {"etf": {"flow_5d_usd": None}, "spot": {"spot_vol_ratio": None, "change_24h_pct": None}}):
+                b = light_of({"status": st, "reversal": {"zone": zone, "score": score, "signals": []}, **extra}, new_log())
+                level, tone = b["light"]["level"], b["spot_suggestion"]["tone"]
+                assert tone not in ("buy", "strong_buy") or level == "GREY", (st, zone, extra, b["spot_suggestion"])
+                assert level != "RED" or tone in ("wait", "caution", "sell"), (st, zone, extra, b["spot_suggestion"])
+                assert tone != "hold" or level == "GREY", (st, zone, extra, level)
+                assert level != "GREY" or tone in ("hold", "buy", "strong_buy"), (st, zone, extra, tone)
+    # A RED rule that stopped working is shown as YELLOW but still scored, so it can earn its place back
+    worn = new_log()
+    for i in reversed(range(12)):
+        log_alert(worn, "BTC", "RED", 100.0, [], now - timedelta(days=14 * (i + 2)))
+    score_due(worn, now, lambda *_: (99.0, 101.0), [])
+    demoted = light_of(drain, worn)
+    assert demoted["light"]["level"] == "YELLOW" and demoted["light"]["demoted"] is True and worn["alerts"][-1]["level"] == "RED", demoted["light"]
+
+    # Push alerts: RED on and RED off, once each, also across a data outage
+    def light_alerts(cur: dict[str, Any], prev_light: dict[str, Any] | None) -> list[str]:
+        return alerts({**healthy, "light": cur}, {"status": "GREEN", "light": prev_light})
+
+    lit = red["light"]
+    assert len(light_alerts(lit, calm["light"])) == 1 and "ĐÈN ĐỎ" in light_alerts(lit, calm["light"])[0]
+    assert light_alerts(lit, lit) == [] and light_alerts(calm["light"], calm["light"]) == [] and light_alerts(calm["light"], None) == []
+    assert len(light_alerts(calm["light"], lit)) == 1
+    # Losing trust in RED is not the danger going away
+    lowered = light_alerts(demoted["light"], lit)
+    assert len(lowered) == 1 and "hết đèn đỏ" not in lowered[0] and "vẫn" in lowered[0], lowered
+    # Both coins' light messages come first and fit together in one push
+    crash = {**ok_spot, "price": 50000.0}
+    prev_both = {"assets": {s: {"status": "GREEN", "spot": ok_spot, "light": calm["light"]} for s in ("BTC", "ETH")}}
+    both_red = detect_triggers({**healthy, "light": lit}, {**healthy, "light": lit}, crash, crash, {}, {}, prev_both, None, now)["notify_reasons"]
+    assert "BTC ĐÈN ĐỎ" in both_red[0] and "ETH ĐÈN ĐỎ" in both_red[1] and len(" • ".join(both_red[:2])) <= 180 and len(both_red) > 2, both_red
+    dark = {**calm["light"], "level": "UNKNOWN", "known_level": "RED"}
+    assert light_alerts(dark, lit) == [] and light_alerts(lit, dark) == [] and len(light_alerts(calm["light"], dark)) == 1
 
     # Spot suggestion tests: thin rally trap + confirmed bottom + euphoria
     s_thin = compute_spot_suggestion(
@@ -1982,16 +2107,12 @@ def run_self_test() -> None:
     nov9_bundle = {**nov9_sc, "spot": nov9_spot, "futures": nov9_fut, "etf": nov9_etf, "onchain": nov9_oc}
     s_nov9 = compute_spot_suggestion("BTC", nov9_bundle, nov9_shared)
     assert s_nov9["action_code"] == "DEFENSIVE_TRIM", s_nov9
-    fc_nov9 = generate_forecasts("BTC", nov9_bundle, nov9_shared, w, None, now)
-    assert fc_nov9["model_version"] == "v3.1"
-    assert fc_nov9["horizons"]["1w"]["direction"] == "DOWN", fc_nov9["horizons"]["1w"]
-    assert fc_nov9["horizons"]["1w"]["low_price"] <= 65500.0, fc_nov9["horizons"]["1w"]
 
     print("fetch_metrics.py v3.1 self-test PASSED")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Collect deterministic BTC & ETH v3 radar + 6-horizon forecasts.")
+    parser = argparse.ArgumentParser(description="Collect deterministic BTC & ETH v3 radar + risk light.")
     parser.add_argument("--self-test", action="store_true", help="Run offline unit checks.")
     parser.add_argument("--refresh-cache", action="store_true", help="Force refresh daily/weekly cached endpoints.")
     args = parser.parse_args()

@@ -1,6 +1,6 @@
 ---
 name: Crypto Radar
-description: Guided Fintech Companion UI for BTC & ETH market radar, 6-horizon forecasts, and Spot capital planning.
+description: Guided Fintech Companion UI for a BTC & ETH risk light, warning scorecard, and Spot buy limit.
 colors:
   obsidian-ground: "#080b12"
   obsidian-topbar: "rgba(8, 11, 18, 0.94)"
@@ -250,7 +250,7 @@ Crypto Radar translates institutional crypto derivatives, macro liquidity, and o
 - Progressive disclosure (`Gọn / Simple` default vs. `Chuyên sâu / Quant` full matrix)
 - Curated 4-theme suite (2 Dark: Obsidian Radar, Emerald Terminal; 2 Light: Arctic Wealth, Swiss Editorial)
 - Mobile thumb-zone ergonomics via fixed 4-tab bottom navigation (`<= 680px`)
-- Interactive SVG 6-horizon forecast trajectory cone and key price thermometer ladder
+- Risk light card with danger signs, and a scorecard of past warnings
 
 ## Colors
 
@@ -258,7 +258,7 @@ All surfaces and semantic status cues maintain >= 4.5:1 contrast across both dar
 
 ### Primary
 - **Obsidian Amber** (`#f59e0b`): Active navigation underlines, preset highlights, and Spot reference markers on dark ground (`#080b12`).
-- **Arctic Cobalt** (`#1d4ed8`): Active navigation states, forecast trajectory lines, and primary highlights on Arctic Wealth (`#f1f5f9`).
+- **Arctic Cobalt** (`#1d4ed8`): Active navigation states and primary highlights on Arctic Wealth (`#f1f5f9`).
 - **Emerald Signal** (`#10b981`): Brand primary on OLED Emerald Terminal (`#040d0a`).
 - **Swiss Teal** (`#0f766e`): Brand accent on warm paper Swiss Editorial (`#f5f0e6`).
 
@@ -283,7 +283,7 @@ All surfaces and semantic status cues maintain >= 4.5:1 contrast across both dar
 
 ## Layout
 
-- **Main Shell**: Single centered column (`max-width: 1000px`, `18px` gutters) ordering information by decision priority: Hero + Dual Health Meters -> 3-Question Decision Cards -> Interactive Spot Capital Planner -> Horizon Scrubber + Forecast Cone -> AI Diagnosis -> Price Ladder + 7-Pillar Accordions.
+- **Main Shell**: Single centered column (`max-width: 1000px`, `18px` gutters) ordering information by decision priority: Hero -> Risk Light Card -> Panic Card -> Signals, with 7 Pillars, Buy Limit, Scorecard, and History on their own tabs.
 - **Responsive Breakpoint (`<= 680px`)**: Topbar stacks asset switcher full-width on row 2; desktop `.view-nav` hides in favor of fixed 4-tab `.mobile-bottom-nav` (`min-height: 48px` targets + safe-area inset); shell adds `92px` bottom padding.
 
 ## Elevation & Depth
